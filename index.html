@@ -184,34 +184,39 @@ const Btn = ({ children, onClick, kind = "main", className = "", disabled }) => 
 const STEPS1 = [["draw", "畫線"], ["guess", "猜交點"], ["slide", "拖動觀察"], ["solve", "代數求解"], ["compare", "對照"]];
 const STEPS3 = [["story", "任務"], ["draw", "畫路線"], ["guess", "猜會合點"], ["solve", "算出來"], ["school", "經過學校？"]];
 
+const SAVE_KEY = "leq-progress-v1";
+const loadSaved = () => { try { const t = localStorage.getItem(SAVE_KEY); return t ? JSON.parse(t) : null; } catch (e) { return null; } };
+
 const App = () => {
   const qs = new URLSearchParams(location.search);
   const urlEq = ["eq1", "eq2"].map(k => (qs.get(k) || "").split(",").map(Number));
   const urlOk = urlEq.every(a => a.length === 3 && a.every(Number.isFinite) && !(a[0] === 0 && a[1] === 0));
   const urlPair = urlOk ? [mk({ a: urlEq[0][0], b: urlEq[0][1], c: urlEq[0][2] }, BLUE), mk({ a: urlEq[1][0], b: urlEq[1][1], c: urlEq[1][2] }, RED)] : null;
   const urlPairOk = urlPair && solve(urlPair[0], urlPair[1]);
+  const sv = useRef(urlPairOk ? null : loadSaved()).current;
+  const g = (k, d) => sv && sv[k] !== undefined ? sv[k] : d;
 
-  const [unit, setUnit] = useState(1);
-  const [set, setSet] = useState(urlPairOk ? "custom" : "course");
-  const [customPair, setCustomPair] = useState(urlPairOk ? urlPair : null);
-  const [round, setRound] = useState(1);
-  const [pair, setPair] = useState(urlPairOk ? urlPair : MODULE_EQ());
+  const [unit, setUnit] = useState(g("unit", 1));
+  const [set, setSet] = useState(urlPairOk ? "custom" : g("set", "course"));
+  const [customPair, setCustomPair] = useState(urlPairOk ? urlPair : g("customPair", null));
+  const [round, setRound] = useState(g("round", 1));
+  const [pair, setPair] = useState(urlPairOk ? urlPair : g("pair", MODULE_EQ()));
   const [eq1, eq2] = pair;
   const P = useMemo(() => solve(eq1, eq2), [eq1, eq2]);
-  const [step, setStep] = useState("draw");
-  const [drawn, setDrawn] = useState({ 0: [], 1: [] });
-  const [lineDone, setLineDone] = useState({ 0: false, 1: false });
-  const [auto, setAuto] = useState({ 0: false, 1: false });
-  const [guess, setGuess] = useState(null);
-  const [s, setS] = useState(-R);
-  const [found, setFound] = useState(null);
-  const [ans, setAns] = useState({ x: "", y: "", v1: "", v2: "", sc: "" });
-  const [okF, setOkF] = useState({});
+  const [step, setStep] = useState(g("step", "draw"));
+  const [drawn, setDrawn] = useState(g("drawn", { 0: [], 1: [] }));
+  const [lineDone, setLineDone] = useState(g("lineDone", { 0: false, 1: false }));
+  const [auto, setAuto] = useState(g("auto", { 0: false, 1: false }));
+  const [guess, setGuess] = useState(g("guess", null));
+  const [s, setS] = useState(g("s", -R));
+  const [found, setFound] = useState(g("found", null));
+  const [ans, setAns] = useState(g("ans", { x: "", y: "", v1: "", v2: "", sc: "" }));
+  const [okF, setOkF] = useState(g("okF", {}));
   const [active, setActive] = useState(null);
   const [msg, setMsg] = useState(null);
-  const [sub, setSub] = useState(0); // 步驟內的小階段
+  const [sub, setSub] = useState(g("sub", 0)); // 步驟內的小階段
   const [showSetup, setShowSetup] = useState(false);
-  const [setupIn, setSetupIn] = useState({ a1: "1", b1: "-1", c1: "1", a2: "2", b2: "1", c2: "5" });
+  const [setupIn, setSetupIn] = useState(g("setupIn", { a1: "1", b1: "-1", c1: "1", a2: "2", b2: "1", c2: "5" }));
   const [setupMsg, setSetupMsg] = useState("");
   const [kbPos, setKbPos] = useState(null);
   const drag = useRef(null);
@@ -238,7 +243,17 @@ const App = () => {
     setGuess(null); setFound(null); setAns({ x: "", y: "", v1: "", v2: "", sc: "" }); setOkF({}); setActive(null); setMsg(null); setSub(0);
     setS(-R);
   }, [pick]);
-  useEffect(() => { startProblem(1, 1, set, urlPairOk ? urlPair : null); }, []);
+  useEffect(() => { if (!sv) startProblem(1, 1, set, urlPairOk ? urlPair : null); }, []);
+  const [doneUnits, setDoneUnits] = useState(g("doneUnits", []));
+  useEffect(() => {
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ unit, set, customPair, round, pair, step, drawn, lineDone, auto, guess, s, found, ans, okF, sub, setupIn, doneUnits })); } catch (e) {}
+  }, [unit, set, customPair, round, pair, step, drawn, lineDone, auto, guess, s, found, ans, okF, sub, setupIn, doneUnits]);
+  const markDone = u => setDoneUnits(d => d.includes(u) ? d : [...d, u]);
+  const clearAll = () => {
+    if (!window.confirm("要清除這台裝置上的進度，從 ① 第 1 題重新開始嗎？")) return;
+    try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+    setDoneUnits([]); setCustomPair(null); setSet("course"); startProblem(1, 1, "course");
+  };
 
   // ---------- 坐標換算 ----------
   const SIZE = 420, PAD = 36, U = (SIZE - PAD * 2) / (2 * R);
@@ -452,7 +467,7 @@ const App = () => {
       {sub === 3 && <div className="mt-3">{round === 1 ? <><p className="text-lg text-slate-700">換一組不同的數據，再檢驗一次！</p><Btn className="mt-2" onClick={nextRound}>下一題 <Icon name="arrow" /></Btn></> :
         <><p className="text-lg text-slate-700">連續兩題不同數據都一樣：<b>兩直線的交點坐標，就是聯立方程式的解。</b></p>
           <p className="text-lg text-slate-700 mt-2">反過來想：如果先看到交點，它一定是方程式的解嗎？</p>
-          <Btn className="mt-2" onClick={() => goUnit(2)}>進入 ② 由交點證解 <Icon name="arrow" /></Btn></>}</div>}
+          <Btn className="mt-2" onClick={() => { markDone(1); goUnit(2); }}>進入 ② 由交點證解 <Icon name="arrow" /></Btn></>}</div>}
     </div>;
   } else if (step === "sub") {
     panel = <div className="text-left">
@@ -477,7 +492,7 @@ const App = () => {
       {sub === 1 && <div className="mt-3 p-4 rounded-2xl bg-indigo-50 border-2 border-indigo-200">
         <p className="text-xl font-black text-indigo-900 text-center">聯立方程式的解 ⇔ 兩直線的交點</p>
         <p className="text-base text-slate-700 mt-2">解一定是交點，交點也一定是解。所以以後要畫聯立方程式的圖形，可以先算出解（交點），每條線再多找一個解，就能很快畫出兩條線。</p>
-        <div className="flex gap-2 flex-wrap mt-3"><Btn onClick={() => goUnit(3)}>挑戰 ③ 情境：會合點 <Icon name="arrow" /></Btn></div>
+        <div className="flex gap-2 flex-wrap mt-3"><Btn onClick={() => { markDone(2); goUnit(3); }}>挑戰 ③ 情境：會合點 <Icon name="arrow" /></Btn></div>
       </div>}
     </div>;
   } else if (step === "school") {
@@ -487,11 +502,11 @@ const App = () => {
       <div className="flex items-center gap-2 mt-3 text-xl flex-wrap"><span className="font-black text-indigo-700"><Sub e={eq1} x={SCHOOL[0]} y={SCHOOL[1]} /></span> = <Field id="sc" label="計算結果" value={ans.sc} active={active} setActive={setActive} ok={okF.sc} />
         {!okF.sc && <Btn kind="dark" className="!py-2" onClick={() => { const v = parseAns(ans.sc); if (near(v, eq1.a * SCHOOL[0] + eq1.b * SCHOOL[1])) { setOkF(f => ({ ...f, sc: true })); setActive(null); setMsg(null); } else setMsg({ ok: false, t: "再算一次：先算每一項，注意負號。" }); }}>檢查</Btn>}</div>
       {okF.sc && sub === 0 && <div className="mt-3"><p className="text-lg text-slate-700">所以 A 小隊會經過學校嗎？</p><div className="flex gap-2 mt-2">
-        <Btn onClick={() => near(eq1.a * SCHOOL[0] + eq1.b * SCHOOL[1], eq1.c) ? (setSub(1), setMsg(null)) : setMsg({ ok: false, t: `算出的值和右邊的 ${txt(eq1.c)} 一樣嗎？` })}>會經過</Btn>
-        <Btn kind="ghost" onClick={() => !near(eq1.a * SCHOOL[0] + eq1.b * SCHOOL[1], eq1.c) ? (setSub(1), setMsg(null)) : setMsg({ ok: false, t: `算出的值和右邊的 ${txt(eq1.c)} 一樣嗎？一樣代表什麼？` })}>不會經過</Btn></div></div>}
+        <Btn onClick={() => near(eq1.a * SCHOOL[0] + eq1.b * SCHOOL[1], eq1.c) ? (setSub(1), setMsg(null), markDone(3)) : setMsg({ ok: false, t: `算出的值和右邊的 ${txt(eq1.c)} 一樣嗎？` })}>會經過</Btn>
+        <Btn kind="ghost" onClick={() => !near(eq1.a * SCHOOL[0] + eq1.b * SCHOOL[1], eq1.c) ? (setSub(1), setMsg(null), markDone(3)) : setMsg({ ok: false, t: `算出的值和右邊的 ${txt(eq1.c)} 一樣嗎？一樣代表什麼？` })}>不會經過</Btn></div></div>}
       <Msg m={msg} />
       {sub === 1 && <Msg m={{ ok: true, t: "等號成立，所以 (−2, 3) 是 A 路線方程式的解，學校就在 A 路線上。點在線上 ⇔ 坐標是方程式的解。" }} />}
-      {sub === 1 && <div className="mt-3 flex gap-2 flex-wrap"><Btn onClick={() => startProblem(1, 1, set)}>回到 ① 重新開始</Btn></div>}
+      {sub === 1 && <div className="mt-3 flex gap-2 flex-wrap"><Btn onClick={() => { markDone(3); startProblem(1, 1, set); }}>回到 ① 重新開始</Btn></div>}
     </div>;
   }
 
@@ -515,7 +530,7 @@ const App = () => {
         <div className="font-black text-lg md:text-xl text-slate-700">代數<span className="text-indigo-600"> & </span>幾何的對話</div>
         <div className="flex bg-slate-200/60 p-1 rounded-2xl">
           {["① 由圖看交點", "② 由交點證解", "③ 情境：會合點"].map((t, i) => (
-            <button key={i} onClick={() => goUnit(i + 1)} className={`px-3 md:px-5 py-2 rounded-xl text-sm md:text-base font-black transition-all ${unit === i + 1 ? "bg-white shadow text-indigo-700" : "text-slate-600 hover:text-slate-900"}`}>{t}</button>
+            <button key={i} onClick={() => goUnit(i + 1)} className={`px-3 md:px-5 py-2 rounded-xl text-sm md:text-base font-black transition-all ${unit === i + 1 ? "bg-white shadow text-indigo-700" : "text-slate-600 hover:text-slate-900"}`}>{doneUnits.includes(i + 1) ? "✓ " : ""}{t}</button>
           ))}
         </div>
       </nav>
@@ -560,6 +575,10 @@ const App = () => {
             </svg>
             {unit === 1 && step === "draw" && !lineDone[0] && !lineDone[1] && drawn[0].length === 0 && <div className="absolute bottom-2 left-0 right-0 text-center text-sm font-bold text-slate-500 pointer-events-none">👆 點坐標平面放點</div>}
           </div>
+        </div>
+        <div className="w-full max-w-5xl flex justify-between items-center mt-3 px-1 text-sm text-slate-500">
+          <span>進度會自動存在這台裝置</span>
+          <button onClick={clearAll} className="underline hover:text-slate-800">清除進度，重新開始</button>
         </div>
       </main>
 
