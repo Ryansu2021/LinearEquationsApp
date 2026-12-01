@@ -10,17 +10,15 @@
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     
     <!-- Babel for JSX -->
-    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone@7/babel.min.js"></script>
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     
-    <!-- Lucide Icons -->
-    <script src="https://unpkg.com/lucide@latest"></script>
 
     <!-- Custom CSS -->
     <style>
-        body { margin: 0; font-family: sans-serif; overflow-x: hidden; touch-action: pan-y; }
+        body { margin: 0; font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; overflow-x: hidden; touch-action: pan-y; }
         .no-scrollbar::-webkit-scrollbar { display: none; }
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
         
@@ -51,652 +49,556 @@
 <body class="bg-[#F8FAFC] text-slate-900 select-none">
     <div id="root"></div>
 
-    <script type="text/babel">
-        const { useState, useEffect, useMemo, useCallback, useRef, Fragment } = React;
+    <script type="text/babel" data-presets="react">
+const { useState, useEffect, useMemo, useCallback, useRef, Fragment } = React;
 
-        // Icons components mapping from Lucide
-        const Icon = ({ name, size = 24, className = "" }) => {
-            const svgRef = useRef(null);
-            useEffect(() => {
-                if (svgRef.current) {
-                    lucide.createIcons({
-                        icons: { [name]: lucide.icons[name] },
-                        nameAttr: 'data-lucide',
-                        attrs: { class: className, width: size, height: size }
-                    });
-                }
-            }, [name, size, className]);
-            return <i ref={svgRef} data-lucide={name} className={className} width={size} height={size}></i>;
-        };
+// ---------- 小圖示（內嵌 SVG，離線可用） ----------
+const ICONS = {
+  arrow: "M5 12h14M13 6l6 6-6 6", check: "M5 13l4 4L19 7", x: "M6 6l12 12M18 6L6 18",
+  back: "M21 5H9l-6 7 6 7h12zM16 9l-5 6M11 9l5 6", lock: "M6 11h12v9H6zM8 11V8a4 4 0 018 0v3",
+  grip: "M8 9h.01M12 9h.01M16 9h.01M8 15h.01M12 15h.01M16 15h.01", gear: "M12 15a3 3 0 100-6 3 3 0 000 6zM19 12l2-1-2-4-2 1-2-2V4h-4v2L9 7 7 6l-2 4 2 1v2l-2 1 2 4 2-1 2 2v2h4v-2l2-2 2 1 2-4-2-1z",
+  spark: "M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"
+};
+const Icon = ({ name, size = 20, className = "" }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true"><path d={ICONS[name]} /></svg>
+);
 
-        // --- Helper Components ---
-        const FractionDisplay = ({ val, className = "" }) => {
-            if (val === undefined || val === null || isNaN(val)) return <span className={className}>?</span>;
-            
-            const getFraction = (num) => {
-                if (Number.isInteger(num)) return { n: num, d: 1 };
-                const n = Math.round(num * 2);
-                const d = 2;
-                return (n % 2 === 0) ? { n: n / 2, d: 1 } : { n, d };
-            };
-            const { n, d } = getFraction(val);
-            if (d === 1) return <span className={`math-font ${className}`}>{n}</span>;
-            const isNegative = n < 0;
-            const absN = Math.abs(n);
-            return (
-                <span className={`inline-flex items-center align-middle leading-none math-font ${className}`}>
-                    {isNegative && <span className="mr-1 font-bold">−</span>}
-                    <span className="flex flex-col items-center justify-center mx-1" style={{ fontSize: '0.85em' }}>
-                        <span className="border-b-[3px] border-current pb-1 px-1 min-w-[1.2em] text-center font-bold">{absN}</span>
-                        <span className="pt-1 px-1 min-w-[1.2em] text-center font-bold">{d}</span>
-                    </span>
-                </span>
-            );
-        };
+// ---------- 數學工具 ----------
+const EPS = 1e-9;
+const near = (a, b) => Math.abs(a - b) < 1e-7;
+const gcd = (a, b) => b === 0 ? Math.abs(a) : gcd(b, a % b);
+const simplify = (a, b, c) => { const g = gcd(a, gcd(b, c)) || 1; const s = (a < 0 || (a === 0 && b < 0)) ? -1 : 1; return { a: s * a / g, b: s * b / g, c: s * c / g }; };
+const fracOf = v => { for (let d = 1; d <= 12; d++) { const n = Math.round(v * d); if (Math.abs(n / d - v) < 1e-9) { const g = gcd(Math.abs(n), d) || 1; return { n: n / g, d: d / g }; } } return null; };
+const parseAns = s => {
+  if (s === undefined || s === null) return NaN;
+  s = String(s).trim().replace(/[−–]/g, "-");
+  if (/^-?\d+(\.\d+)?\/-?\d+(\.\d+)?$/.test(s)) { const [n, d] = s.split("/").map(Number); return d === 0 ? NaN : n / d; }
+  if (/^-?\d*\.?\d+$/.test(s)) return Number(s);
+  return NaN;
+};
+const txt = v => { const f = fracOf(v); if (f && f.d === 1) return (f.n < 0 ? "−" : "") + Math.abs(f.n); if (f) return (f.n < 0 ? "−" : "") + Math.abs(f.n) + "/" + f.d; return (Math.round(v * 100) / 100).toString().replace("-", "−"); };
+const dtxt = v => (Math.round(v * 10) / 10).toString().replace("-", "−");
+const yOf = (e, x) => (e.c - e.a * x) / e.b;
+const xOf = (e, y) => (e.c - e.b * y) / e.a;
+const solve = (e1, e2) => { const det = e1.a * e2.b - e2.a * e1.b; if (det === 0) return null; return { x: (e1.c * e2.b - e2.c * e1.b) / det, y: (e1.a * e2.c - e2.a * e1.c) / det }; };
+const R = 5; // 坐標範圍 −5 ~ 5
+const halfPts = e => {
+  const out = [];
+  for (let i = -2 * R; i <= 2 * R; i++) {
+    const t = i / 2;
+    if (e.b !== 0) { const y = yOf(e, t); if (Math.abs(y) <= R && near(y * 2, Math.round(y * 2))) out.push([t, y]); }
+    else { const x = xOf(e, t); if (Math.abs(x) <= R && near(x * 2, Math.round(x * 2))) out.push([x, t]); }
+  }
+  return out;
+};
+const ri = (a, b) => Math.floor(Math.random() * (b - a + 1)) + a;
+const nz = (a, b) => { let v; do { v = ri(a, b); } while (v === 0); return v; };
+const BLUE = "#4f46e5", RED = "#e11d48";
+const mk = (e, color) => ({ ...simplify(e.a, e.b, e.c), color });
+const okPair = (e1, e2, test) => {
+  const p = solve(e1, e2);
+  return p && Math.abs(p.x) <= 4 && Math.abs(p.y) <= 4 && halfPts(e1).length >= 2 && halfPts(e2).length >= 2 && (!test || test(p));
+};
+const genInt = () => {
+  for (let t = 0; t < 500; t++) {
+    const tx = ri(-3, 3), ty = ri(-3, 3);
+    const e = () => { const a = nz(-3, 3), b = nz(-3, 3); return { a, b, c: a * tx + b * ty }; };
+    const e1 = mk(e(), BLUE), e2 = mk(e(), RED);
+    if (okPair(e1, e2)) return [e1, e2];
+  }
+  return [mk({ a: 1, b: -1, c: 1 }, BLUE), mk({ a: 2, b: 1, c: 5 }, RED)];
+};
+const genFrac = () => {
+  for (let t = 0; t < 3000; t++) {
+    const e1 = mk({ a: nz(-3, 3), b: nz(-3, 3), c: ri(-6, 6) }, BLUE), e2 = mk({ a: nz(-3, 3), b: nz(-3, 3), c: ri(-6, 6) }, RED);
+    if (okPair(e1, e2, p => { const fx = fracOf(p.x), fy = fracOf(p.y); return fx && fy && [3, 6, 7].includes(fx.d) && fy.d <= 7 && fy.d !== 5; })) return [e1, e2];
+  }
+  return [mk({ a: 1, b: 2, c: 4 }, BLUE), mk({ a: 3, b: -1, c: 2 }, RED)];
+};
+const genHV = () => {
+  for (let t = 0; t < 500; t++) {
+    const tx = ri(-3, 3), ty = ri(-3, 3), a = nz(-3, 3), b = nz(-3, 3);
+    const hv = Math.random() < 0.5 ? { a: 1, b: 0, c: tx } : { a: 0, b: 1, c: ty };
+    const ob = { a, b, c: a * tx + b * ty };
+    const pair = Math.random() < 0.5 ? [mk(hv, BLUE), mk(ob, RED)] : [mk(ob, BLUE), mk(hv, RED)];
+    if (okPair(pair[0], pair[1])) return pair;
+  }
+  return [mk({ a: 3, b: 0, c: 6 }, BLUE), mk({ a: 1, b: -2, c: 4 }, RED)];
+};
+const MODULE_EQ = () => [mk({ a: 1, b: -1, c: 1 }, BLUE), mk({ a: 2, b: 1, c: 5 }, RED)];
+const STORY_EQ = () => [mk({ a: 1, b: 2, c: 4 }, BLUE), mk({ a: 3, b: -1, c: 2 }, RED)];
+const SCHOOL = [-2, 3];
 
-        const formatEqStr = (a, b, c) => {
-            const term = (v, varName) => {
-                if (v === 0) return "";
-                let prefix = "";
-                if (v === 1) prefix = "";
-                else if (v === -1) prefix = "-";
-                else prefix = v;
-                
-                return (
-                    <Fragment>
-                        <span className="math-font">{prefix}</span>
-                        <span className="var-style">{varName}</span>
-                    </Fragment>
-                );
-            };
+// ---------- 顯示元件 ----------
+const Num = ({ v, className = "" }) => {
+  if (v === undefined || v === null || isNaN(v)) return <span className={className}>?</span>;
+  const f = fracOf(v);
+  if (!f) return <span className={`math-font ${className}`}>{txt(v)}</span>;
+  if (f.d === 1) return <span className={`math-font ${className}`}>{f.n < 0 ? "−" + Math.abs(f.n) : f.n}</span>;
+  return (
+    <span className={`inline-flex items-center align-middle leading-none math-font ${className}`}>
+      {f.n < 0 && <span className="mr-0.5 font-bold">−</span>}
+      <span className="inline-flex flex-col items-center mx-0.5" style={{ fontSize: "0.8em" }}>
+        <span className="border-b-2 border-current px-1 font-bold">{Math.abs(f.n)}</span>
+        <span className="px-1 font-bold">{f.d}</span>
+      </span>
+    </span>
+  );
+};
+const Dec = ({ v }) => isFinite(v) ? <span className="math-font">{(Math.round(v * 100) / 100).toString().replace("-", "−")}</span> : <span>—</span>;
+const Pt = ({ x, y, className = "" }) => <span className={`math-font whitespace-nowrap ${className}`}>(<Num v={x} />, <Num v={y} />)</span>;
+const lhsText = e => {
+  const t = (k, v, first) => { if (k === 0) return ""; const s = k < 0 ? (first ? "−" : " − ") : (first ? "" : " + "); const m = Math.abs(k) === 1 ? "" : Math.abs(k); return s + m + v; };
+  let s = t(e.a, "x", true); s += t(e.b, "y", s === ""); return s;
+};
+const EqText = ({ e, className = "" }) => (
+  <span className={`math-font whitespace-nowrap ${className}`}>
+    {lhsText(e).split(/([xy])/).map((p, i) => p === "x" || p === "y" ? <i key={i} className="var-style">{p}</i> : <Fragment key={i}>{p}</Fragment>)} = {txt(e.c)}
+  </span>
+);
+const Sub = ({ e, x, y }) => {
+  const parts = [];
+  if (e.a !== 0) parts.push(<Fragment key="a">{e.a === 1 ? "" : e.a === -1 ? "−" : txt(e.a) + " × "}(<Num v={x} className="text-slate-900" />)</Fragment>);
+  if (e.b !== 0) parts.push(<Fragment key="b">{parts.length ? (e.b < 0 ? " − " : " + ") : (e.b < 0 ? "−" : "")}{Math.abs(e.b) === 1 ? "" : txt(Math.abs(e.b)) + " × "}(<Num v={y} className="text-slate-900" />)</Fragment>);
+  return <span className="math-font whitespace-nowrap">{parts}</span>;
+};
+const InputVal = ({ s }) => {
+  if (!s) return <span className="text-slate-300">?</span>;
+  if (s.includes("/")) { const [n, d] = s.split("/"); return <span className="inline-flex flex-col items-center leading-none math-font"><span className="border-b-2 border-slate-800 px-1">{n || " "}</span><span className="px-1">{d || " "}</span></span>; }
+  return <span className="math-font">{s.replace("-", "−")}</span>;
+};
+const Field = ({ id, label, value, active, setActive, ok }) => (
+  <button onClick={() => !ok && setActive(id)} className={`min-w-[84px] min-h-[58px] px-3 rounded-2xl border-[3px] flex items-center justify-center gap-1 text-2xl font-black transition-all ${ok ? "border-emerald-300 bg-emerald-50" : active === id ? "border-indigo-500 bg-white ring-4 ring-indigo-100" : "border-slate-200 bg-white"}`} aria-label={label}>
+    <InputVal s={value} />{ok && <Icon name="check" size={18} className="text-emerald-600" />}
+  </button>
+);
+const Msg = ({ m }) => m ? (
+  <div role="status" className={`mt-3 p-3 rounded-2xl text-base font-bold leading-relaxed flex gap-2 items-start text-left ${m.ok ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-amber-50 text-amber-900 border border-amber-200"}`}>
+    <span className="shrink-0 mt-0.5">{m.ok ? "✔" : "✎"}</span><span>{m.t}</span>
+  </div>) : null;
+const Btn = ({ children, onClick, kind = "main", className = "", disabled }) => (
+  <button disabled={disabled} onClick={onClick} className={`px-5 py-3 rounded-2xl font-black text-base md:text-lg transition-all active:scale-95 inline-flex items-center justify-center gap-2 disabled:opacity-40 ${kind === "main" ? "bg-indigo-600 text-white shadow-lg hover:bg-indigo-500" : kind === "dark" ? "bg-slate-900 text-white shadow-lg hover:bg-indigo-700" : kind === "ok" ? "bg-emerald-600 text-white shadow-lg" : "bg-white text-slate-700 border-2 border-slate-200 hover:border-indigo-300"} ${className}`}>{children}</button>
+);
 
-            let aT = term(a, "x");
-            let bT = b === 0 ? "" : (
-                <Fragment>
-                    <span className="mx-2 math-font">{b > 0 ? (a === 0 ? "" : "+") : "-"}</span>
-                    {term(Math.abs(b), "y")}
-                </Fragment>
-            );
+// ---------- 主程式 ----------
+const STEPS1 = [["draw", "畫線"], ["guess", "猜交點"], ["slide", "拖動觀察"], ["solve", "代數求解"], ["compare", "對照"]];
+const STEPS3 = [["story", "任務"], ["draw", "畫路線"], ["guess", "猜會合點"], ["solve", "算出來"], ["school", "經過學校？"]];
 
-            return (
-                <div className="flex items-center whitespace-nowrap text-3xl lg:text-4xl font-black">
-                    {aT}{bT} 
-                    <span className="mx-3 math-font">=</span> 
-                    <span className="math-font">{c}</span>
-                </div>
-            );
-        };
+const App = () => {
+  const qs = new URLSearchParams(location.search);
+  const urlEq = ["eq1", "eq2"].map(k => (qs.get(k) || "").split(",").map(Number));
+  const urlOk = urlEq.every(a => a.length === 3 && a.every(Number.isFinite) && !(a[0] === 0 && a[1] === 0));
+  const urlPair = urlOk ? [mk({ a: urlEq[0][0], b: urlEq[0][1], c: urlEq[0][2] }, BLUE), mk({ a: urlEq[1][0], b: urlEq[1][1], c: urlEq[1][2] }, RED)] : null;
+  const urlPairOk = urlPair && solve(urlPair[0], urlPair[1]);
 
-        const gcd = (a, b) => b === 0 ? a : gcd(b, a % b);
-        const simplifyEquation = (a, b, c) => {
-            const common = Math.abs(gcd(a, gcd(b, c)));
-            return common > 1 ? { a: a / common, b: b / common, c: c / common } : { a, b, c };
-        };
+  const [unit, setUnit] = useState(1);
+  const [set, setSet] = useState(urlPairOk ? "custom" : "course");
+  const [customPair, setCustomPair] = useState(urlPairOk ? urlPair : null);
+  const [round, setRound] = useState(1);
+  const [pair, setPair] = useState(urlPairOk ? urlPair : MODULE_EQ());
+  const [eq1, eq2] = pair;
+  const P = useMemo(() => solve(eq1, eq2), [eq1, eq2]);
+  const [step, setStep] = useState("draw");
+  const [drawn, setDrawn] = useState({ 0: [], 1: [] });
+  const [lineDone, setLineDone] = useState({ 0: false, 1: false });
+  const [auto, setAuto] = useState({ 0: false, 1: false });
+  const [guess, setGuess] = useState(null);
+  const [s, setS] = useState(-R);
+  const [found, setFound] = useState(null);
+  const [ans, setAns] = useState({ x: "", y: "", v1: "", v2: "", sc: "" });
+  const [okF, setOkF] = useState({});
+  const [active, setActive] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const [sub, setSub] = useState(0); // 步驟內的小階段
+  const [showSetup, setShowSetup] = useState(false);
+  const [setupIn, setSetupIn] = useState({ a1: "1", b1: "-1", c1: "1", a2: "2", b2: "1", c2: "5" });
+  const [setupMsg, setSetupMsg] = useState("");
+  const [kbPos, setKbPos] = useState(null);
+  const drag = useRef(null);
+  const svgRef = useRef(null);
 
-        // --- Main App Component ---
-        const App = () => {
-            const [unit, setUnit] = useState(1);
-            const [eq1, setEq1] = useState({ a: 1, b: -1, c: 0, color: '#6366f1' }); 
-            const [eq2, setEq2] = useState({ a: 1, b: 1, c: 2, color: '#f43f5e' });  
-            const [round, setRound] = useState(1);
-            const [mode, setMode] = useState('quiz'); 
-            const [currentX, setCurrentX] = useState(-5);
-            
-            const initialValue = { type: 'simple', val: '' };
-            const [userAns, setUserAns] = useState({ x: { ...initialValue }, y: { ...initialValue } });
-            const [subInputs, setSubInputs] = useState({ val1: { ...initialValue }, val2: { ...initialValue } });
-            
-            const [feedback, setFeedback] = useState(null); 
-            const [inquiryStage, setInquiryStage] = useState(0); 
-            const [finalConclusion, setFinalConclusion] = useState(false);
-            const [setupEqs, setSetupEqs] = useState({ a1: '1', b1: '-1', c1: '0', a2: '1', b2: '1', c2: '2' });
-            const [subFeedback, setSubFeedback] = useState({ f1: null, f2: null });
-            
-            const [activeField, setActiveField] = useState(null); 
-            const [panelPos, setPanelPos] = useState({ x: 40, y: 280 });
-            const [isDragging, setIsDragging] = useState(false);
-            const dragOffset = useRef({ x: 0, y: 0 });
+  const pick = useCallback((u, r, st) => {
+    if (u === 3) return STORY_EQ();
+    if (st === "custom" && r === 1 && customPair) return customPair;
+    if (st === "int") return genInt();
+    if (st === "frac") return genFrac();
+    if (st === "hv") return genHV();
+    if (st === "custom") return genInt();
+    // 課程題：第 1 題整數交點（單元一用手冊的 x−y=1、2x+y=5），第 2 題分數交點
+    if (r === 1) return u === 1 ? MODULE_EQ() : genInt();
+    return genFrac();
+  }, [customPair]);
 
-            const range = { min: -5, max: 5 };
-            const size = 306; 
-            const padding = 34;
+  const startProblem = useCallback((u, r, st, forced) => {
+    const pr = forced || pick(u, r, st);
+    setPair(pr); setRound(r); setUnit(u);
+    setStep(u === 1 ? "draw" : u === 2 ? "sub" : "story");
+    const a0 = halfPts(pr[0]).length < 2, a1 = halfPts(pr[1]).length < 2;
+    setDrawn({ 0: [], 1: [] }); setLineDone({ 0: a0, 1: a1 }); setAuto({ 0: a0, 1: a1 });
+    setGuess(null); setFound(null); setAns({ x: "", y: "", v1: "", v2: "", sc: "" }); setOkF({}); setActive(null); setMsg(null); setSub(0);
+    setS(-R);
+  }, [pick]);
+  useEffect(() => { startProblem(1, 1, set, urlPairOk ? urlPair : null); }, []);
 
-            const toCanvas = useCallback((val, type) => {
-                const drawableSize = size - padding * 2;
-                const unitScale = drawableSize / (range.max - range.min);
-                const offset = (val - range.min) * unitScale;
-                return type === 'x' ? padding + offset : size - (padding + offset);
-            }, [size, padding, range]);
+  // ---------- 坐標換算 ----------
+  const SIZE = 420, PAD = 36, U = (SIZE - PAD * 2) / (2 * R);
+  const cx = v => PAD + (v + R) * U, cy = v => PAD + (R - v) * U;
+  const seg = e => {
+    const pts = [];
+    if (e.b !== 0) [-R, R].forEach(x => { const y = yOf(e, x); if (Math.abs(y) <= R + EPS) pts.push([x, y]); });
+    if (e.a !== 0) [-R, R].forEach(y => { const x = xOf(e, y); if (Math.abs(x) <= R + EPS) pts.push([x, y]); });
+    const u = []; pts.forEach(p => { if (!u.some(q => near(q[0], p[0]) && near(q[1], p[1]))) u.push(p); });
+    return u.length >= 2 ? u : null;
+  };
 
-            const generateRandomProblem = useCallback(() => {
-                const getRandomInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
-                const tx = getRandomInt(-6, 6) / 2;
-                const ty = getRandomInt(-6, 6) / 2;
-                const createSimplifiedEq = (color) => {
-                    let a, b, c;
-                    do {
-                        a = getRandomInt(-4, 4) || 1;
-                        b = getRandomInt(-4, 4) || -1;
-                        let rawC = a * tx + b * ty;
-                        if (!Number.isInteger(rawC)) { a *= 2; b *= 2; rawC *= 2; }
-                        c = rawC;
-                        const simplified = simplifyEquation(a, b, c);
-                        a = simplified.a; b = simplified.b; c = simplified.c;
-                    } while (a === 0 && b === 0);
-                    return { a, b, c, color };
-                };
-                let e1 = createSimplifiedEq('#6366f1');
-                let e2;
-                do { e2 = createSimplifiedEq('#f43f5e'); } while (e1.a * e2.b - e2.a * e1.b === 0);
-                return { eq1: e1, eq2: e2 };
-            }, []);
+  // ---------- 拖動觀察 ----------
+  const useY = eq1.b === 0 || eq2.b === 0;
+  const slideSkip = useY && (eq1.a === 0 || eq2.a === 0);
+  const ptsAt = v => useY ? [[xOf(eq1, v), v], [xOf(eq2, v), v]] : [[v, yOf(eq1, v)], [v, yOf(eq2, v)]];
+  const diffAt = v => { const [p, q] = ptsAt(v); return useY ? p[0] - q[0] : p[1] - q[1]; };
+  useEffect(() => {
+    if (step !== "slide" || found) return;
+    const d0 = diffAt(s);
+    if (Math.abs(d0) < 1e-7) { setFound({ type: "zero", v: s }); return; }
+    for (const nb of [s - 0.1, s + 0.1]) {
+      if (nb < -R - EPS || nb > R + EPS) continue;
+      const d1 = diffAt(Math.round(nb * 10) / 10);
+      if (Math.abs(d1) > 1e-7 && Math.sign(d1) !== Math.sign(d0)) { const lo = Math.min(s, nb), hi = Math.max(s, nb); setFound({ type: "between", lo: Math.round(lo * 10) / 10, hi: Math.round(hi * 10) / 10 }); return; }
+    }
+  }, [s, step, found]);
+  const tableRows = useMemo(() => {
+    const vals = [];
+    for (let k = -2 * R; k / 2 < s - EPS; k++) vals.push(k / 2);
+    vals.push(s);
+    return vals.slice(-6).reverse().map(v => { const [p, q] = ptsAt(v); return { v, b: useY ? p[0] : p[1], r: useY ? q[0] : q[1], d: diffAt(v) }; });
+  }, [s, eq1, eq2]);
 
-            const initProblem = useCallback(() => {
-                const p = generateRandomProblem();
-                setEq1(p.eq1); setEq2(p.eq2);
-                setMode(unit === 1 ? 'quiz' : 'explore');
-                setUserAns({ x: { ...initialValue }, y: { ...initialValue } });
-                setSubInputs({ val1: { ...initialValue }, val2: { ...initialValue } });
-                setSubFeedback({ f1: null, f2: null });
-                setFeedback(null); setInquiryStage(0); setFinalConclusion(false);
-                setCurrentX(range.min); setRound(1);
-                setSetupEqs({ a1: String(p.eq1.a), b1: String(p.eq1.b), c1: String(p.eq1.c), a2: String(p.eq2.a), b2: String(p.eq2.b), c2: String(p.eq2.c) });
-            }, [unit, generateRandomProblem]);
+  // ---------- 點擊坐標平面 ----------
+  const onGraph = ev => {
+    const r = svgRef.current.getBoundingClientRect();
+    const p = ev.changedTouches ? ev.changedTouches[0] : ev;
+    const rx = ((p.clientX - r.left) * SIZE / r.width - PAD) / U - R;
+    const ry = R - ((p.clientY - r.top) * SIZE / r.height - PAD) / U;
+    if (Math.abs(rx) > R + 0.3 || Math.abs(ry) > R + 0.3) return;
+    if (step === "draw") {
+      const k = !lineDone[0] ? 0 : !lineDone[1] ? 1 : null;
+      if (k === null) return;
+      const x = Math.round(rx * 2) / 2, y = Math.round(ry * 2) / 2, e = pair[k];
+      if (drawn[k].some(q => near(q[0], x) && near(q[1], y))) { setMsg({ ok: false, t: "這個點已經點過了，再找另一個解。" }); return; }
+      if (near(e.a * x + e.b * y, e.c)) {
+        const nd = { ...drawn, [k]: [...drawn[k], [x, y]] };
+        setDrawn(nd);
+        if (nd[k].length >= 2) { setLineDone({ ...lineDone, [k]: true }); setMsg({ ok: true, t: `兩個解決定一條直線，${k ? "紅" : "藍"}線畫好了。` }); }
+        else setMsg({ ok: true, t: `(${txt(x)}, ${txt(y)}) 是解，再找一個。` });
+      } else setMsg({ ok: false, t: `你點的是 (${txt(x)}, ${txt(y)})。把 x = ${txt(x)}、y = ${txt(y)} 代入 ${lhsText(e)}，算出來會等於 ${txt(e.c)} 嗎？` });
+    } else if (step === "guess" && !guess) {
+      setGuess([Math.round(rx * 10) / 10, Math.round(ry * 10) / 10]);
+    }
+  };
 
-            useEffect(() => { initProblem(); }, [initProblem]);
+  // ---------- 鍵盤 ----------
+  const setField = (id, v) => { setAns(a => ({ ...a, [id]: v })); setMsg(null); };
+  const press = useCallback(k => {
+    if (!active) return;
+    setAns(a => {
+      let v = a[active] || "";
+      if (k === "C") v = ""; else if (k === "B") v = v.slice(0, -1);
+      else if (k === "/") { if (!v.includes("/")) v = v + "/"; }
+      else if (k === "-") { v = v.startsWith("-") ? v.slice(1) : "-" + v; }
+      else v = v + k;
+      return { ...a, [active]: v };
+    });
+    setMsg(null);
+  }, [active]);
+  useEffect(() => {
+    const h = e => {
+      if (!active) return;
+      if (/^[0-9.]$/.test(e.key)) press(e.key);
+      else if (e.key === "-" || e.key === "/") { e.preventDefault(); press(e.key); }
+      else if (e.key === "Backspace") press("B");
+      else if (e.key === "Escape" || e.key === "Enter") setActive(null);
+    };
+    window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
+  }, [active, press]);
+  useEffect(() => {
+    const mv = e => { if (!drag.current) return; const p = e.touches ? e.touches[0] : e; setKbPos({ x: p.clientX - drag.current.dx, y: p.clientY - drag.current.dy }); };
+    const up = () => { drag.current = null; };
+    window.addEventListener("mousemove", mv); window.addEventListener("touchmove", mv, { passive: true });
+    window.addEventListener("mouseup", up); window.addEventListener("touchend", up);
+    return () => { window.removeEventListener("mousemove", mv); window.removeEventListener("touchmove", mv); window.removeEventListener("mouseup", up); window.removeEventListener("touchend", up); };
+  }, []);
 
-            const intersection = useMemo(() => {
-                const det = eq1.a * eq2.b - eq2.a * eq1.b;
-                if (det === 0) return null;
-                return { x: (eq1.c * eq2.b - eq2.c * eq1.b) / det, y: (eq1.a * eq2.c - eq2.a * eq1.c) / det };
-            }, [eq1, eq2]);
+  // ---------- 檢查 ----------
+  const checkSolve = () => {
+    const x = parseAns(ans.x), y = parseAns(ans.y);
+    if (isNaN(x) || isNaN(y)) { setMsg({ ok: false, t: "x 和 y 都要填完整的數（分數可用 / ）。" }); return; }
+    if (near(x, P.x) && near(y, P.y)) { setOkF(f => ({ ...f, x: true, y: true })); setActive(null); setMsg({ ok: true, t: "代數解算出來了！" }); return; }
+    const ok1 = near(eq1.a * x + eq1.b * y, eq1.c), ok2 = near(eq2.a * x + eq2.b * y, eq2.c);
+    if (ok1 && !ok2) setMsg({ ok: false, t: "你的答案讓藍線的式子成立，但紅線的呢？代回紅線檢查看看。" });
+    else if (!ok1 && ok2) setMsg({ ok: false, t: "你的答案讓紅線的式子成立，但藍線的呢？代回藍線檢查看看。" });
+    else setMsg({ ok: false, t: "把你的答案代回兩個式子，左邊會等於右邊嗎？可以用加減消去法或代入消去法再算一次。" });
+  };
+  const checkSubs = id => {
+    const e = id === "v1" ? eq1 : eq2, v = parseAns(ans[id]);
+    if (near(v, e.a * P.x + e.b * P.y)) { setOkF(f => ({ ...f, [id]: true })); setActive(null); setMsg(null); }
+    else setMsg({ ok: false, t: "再算一次：先算每一項，注意負號和分數。" });
+  };
 
-            const getYValue = useCallback((eq, x) => (eq.c - eq.a * x) / eq.b, []);
+  // ---------- 單元切換與題組 ----------
+  const goUnit = u => startProblem(u, 1, set);
+  const nextRound = () => startProblem(unit, round + 1, set);
+  const chooseSet = st => { if (st === "custom") { setShowSetup(true); return; } setSet(st); startProblem(unit, 1, st); };
+  const confirmSetup = () => {
+    const n = k => parseAns(setupIn[k]);
+    const e1 = { a: n("a1"), b: n("b1"), c: n("c1") }, e2 = { a: n("a2"), b: n("b2"), c: n("c2") };
+    if (![e1, e2].every(e => [e.a, e.b, e.c].every(Number.isInteger))) { setSetupMsg("請輸入整數係數。"); return; }
+    if ((e1.a === 0 && e1.b === 0) || (e2.a === 0 && e2.b === 0)) { setSetupMsg("x、y 的係數不能同時是 0。"); return; }
+    const p = solve(e1, e2);
+    if (!p) { setSetupMsg("這兩條線沒有唯一交點（平行或重合），本單元只討論交於一點的情形。"); return; }
+    if (Math.abs(p.x) > R || Math.abs(p.y) > R) { setSetupMsg(`交點 (${txt(p.x)}, ${txt(p.y)}) 超出 −5～5 的範圍，請換一組。`); return; }
+    const pr = [mk(e1, BLUE), mk(e2, RED)];
+    setCustomPair(pr); setSet("custom"); setShowSetup(false); setSetupMsg("");
+    startProblem(unit === 3 ? 1 : unit, 1, "custom", pr);
+  };
 
-            const parseValueObj = (obj) => {
-                if (!obj) return NaN;
-                if (obj.type === 'simple') return parseFloat(obj.val);
-                const n = parseFloat(obj.n); const d = parseFloat(obj.d);
-                return (isNaN(n) || isNaN(d) || d === 0) ? NaN : n / d;
-            };
+  // ---------- 任務面板 ----------
+  const steps = unit === 1 ? STEPS1 : unit === 3 ? STEPS3 : null;
+  const stepIdx = steps ? steps.findIndex(t => t[0] === step) : -1;
+  const nextStep = () => { setMsg(null); setSub(0); setStep(steps[stepIdx + 1][0]); };
+  const name = k => k ? "紅線" : "藍線";
+  const route = k => unit === 3 ? (k ? "B 小隊的路線" : "A 小隊的路線") : name(k);
 
-            const renderInputVal = (obj) => {
-                if (!obj || (obj.type === 'simple' && !obj.val) || (obj.type === 'fraction' && !obj.n && !obj.d)) return "?";
-                if (obj.type === 'simple') return obj.val;
-                return `${obj.n}/${obj.d}`;
-            };
+  let panel = null;
+  if (step === "story") {
+    panel = <div className="text-left space-y-3">
+      <p className="text-lg leading-relaxed text-slate-700">在遊戲地圖上，<b className="text-indigo-600">A 小隊</b>沿著 <EqText e={eq1} className="font-black text-indigo-600" /> 這條路線前進，<b className="text-rose-600">B 小隊</b>沿著 <EqText e={eq2} className="font-black text-rose-600" /> 前進。</p>
+      <p className="text-lg leading-relaxed text-slate-700">空投補給要<b>精準</b>投在兩隊的會合點。會合點在哪裡？</p>
+      <Btn onClick={nextStep}>先在地圖上畫出兩條路線 <Icon name="arrow" /></Btn>
+    </div>;
+  } else if (step === "draw") {
+    const k = !lineDone[0] ? 0 : !lineDone[1] ? 1 : null;
+    panel = <div className="text-left">
+      {k !== null ? <>
+        <p className="text-lg leading-relaxed text-slate-700">在坐標平面上點出 <b className={k ? "text-rose-600" : "text-indigo-600"}>{route(k)}</b> <EqText e={pair[k]} className={`font-black ${k ? "text-rose-600" : "text-indigo-600"}`} /> 的 <b>兩個解</b>。</p>
+        <p className="text-sm text-slate-500 mt-1">已點 {drawn[k].length} / 2（可以點在格子點或半格上）</p>
+        <button className="mt-2 text-sm font-bold text-indigo-600 underline" onClick={() => setMsg({ ok: true, t: pair[k].a === 0 ? `這條線上的點，y 都一樣。y 是多少？` : pair[k].b === 0 ? `這條線上的點，x 都一樣。x 是多少？` : `最好算的解：讓 x = 0，算算 y 是多少；或讓 y = 0，算算 x。` })}>需要提示</button>
+      </> : <>
+        {auto[0] || auto[1] ? <p className="text-slate-600">（{auto[0] ? "藍" : "紅"}線在圖中的格子點太少，已由程式畫出。）</p> : null}
+        <p className="text-lg text-slate-700 mb-3">兩條線都畫好了。</p>
+        <Btn onClick={() => { nextStep(); }}>下一步 <Icon name="arrow" /></Btn></>}
+      <Msg m={msg} />
+    </div>;
+  } else if (step === "guess") {
+    panel = <div className="text-left">
+      {!guess ? <p className="text-lg leading-relaxed text-slate-700">兩條{unit === 3 ? "路線" : "線"}在哪裡相交？用眼睛估計，<b>點出你目測的{unit === 3 ? "會合點" : "交點"}</b>。</p> : <>
+        <p className="text-lg text-slate-700">你目測的{unit === 3 ? "會合點" : "交點"}大約是 <b className="math-font text-amber-600">({dtxt(guess[0])}, {dtxt(guess[1])})</b>。</p>
+        <p className="text-slate-500 mt-1">準不準呢？先記下來，等一下對照。</p>
+        <div className="flex gap-2 mt-3 flex-wrap">
+          <Btn onClick={nextStep}>{unit === 3 ? "用代數算出來" : "拖動來觀察"} <Icon name="arrow" /></Btn>
+          <Btn kind="ghost" onClick={() => setGuess(null)}>重新點</Btn>
+        </div></>}
+    </div>;
+  } else if (step === "slide") {
+    const vName = useY ? "y" : "x", oName = useY ? "x" : "y";
+    panel = slideSkip ? <div className="text-left">
+      <p className="text-lg text-slate-700">一條是鉛垂線、一條是水平線：鉛垂線上每一點 x 都相同，水平線上每一點 y 都相同，交點直接讀得出來。</p>
+      <Btn className="mt-3" onClick={nextStep}>下一步 <Icon name="arrow" /></Btn></div> : <div className="text-left">
+      <p className="text-base leading-relaxed text-slate-700">在同一個 <i className="var-style">{vName}</i> 上，藍線、紅線各有一個點。拖動下方滑桿，看兩點的 <i className="var-style">{oName}</i> 相差多少。</p>
+      <div className="mt-2 rounded-2xl border border-slate-200 overflow-hidden">
+        <table className="w-full text-center text-base">
+          <thead className="bg-slate-50 text-slate-600 text-sm"><tr>
+            <th className="py-1.5"><i className="var-style">{vName}</i></th><th className="text-indigo-700">藍線的 <i className="var-style">{oName}</i></th><th className="text-rose-700">紅線的 <i className="var-style">{oName}</i></th><th>相差（藍 − 紅）</th></tr></thead>
+          <tbody>{tableRows.map((r, i) => <tr key={i} className={i === 0 ? "bg-indigo-50 font-black" : "text-slate-500"}>
+            <td className="py-1"><Dec v={r.v} /></td><td className="text-indigo-700"><Dec v={r.b} /></td><td className="text-rose-700"><Dec v={r.r} /></td>
+            <td className={Math.abs(r.d) < 1e-7 ? "text-emerald-700" : ""}><Dec v={r.d} /></td></tr>)}</tbody>
+        </table>
+      </div>
+      <div className="mt-3 flex items-center gap-3">
+        <span className="font-black text-indigo-700 math-font text-lg"><i className="var-style">{vName}</i> = <Dec v={s} /></span>
+        <input aria-label="拖動" type="range" min={-R} max={R} step="0.1" value={s} onChange={e => setS(Math.round(parseFloat(e.target.value) * 10) / 10)} className="flex-1 h-3 accent-indigo-600" />
+      </div>
+      {found && <Msg m={{ ok: true, t: found.type === "zero" ? `相差變成 0，兩點重合了！在 ${vName} = ${dtxt(found.v)}。` : `${vName} = ${dtxt(found.lo)} 時相差是${diffAt(found.lo) > 0 ? "正" : "負"}的，${vName} = ${dtxt(found.hi)} 時變成${diffAt(found.hi) > 0 ? "正" : "負"}的：兩點在這中間交錯而過。可是滑桿每次只能走 0.1，找不到剛好重合的位置！` }} />}
+      {found && <Btn className="mt-3" onClick={nextStep}>用代數算出精確的交點 <Icon name="arrow" /></Btn>}
+    </div>;
+  } else if (step === "solve") {
+    panel = <div className="text-left">
+      <p className="text-lg text-slate-700">解聯立方程式，算出{unit === 3 ? "會合點" : "交點"}的精確坐標（分數用 / ）。</p>
+      <div className="flex items-center gap-3 mt-3 flex-wrap">
+        <span className="text-2xl font-black math-font"><i className="var-style">x</i> =</span><Field id="x" label="x 的值" value={ans.x} active={active} setActive={setActive} ok={okF.x} />
+        <span className="text-2xl font-black math-font"><i className="var-style">y</i> =</span><Field id="y" label="y 的值" value={ans.y} active={active} setActive={setActive} ok={okF.y} />
+      </div>
+      {!okF.x ? <Btn kind="dark" className="mt-3" onClick={checkSolve}>檢查答案 <Icon name="arrow" /></Btn> : <Btn className="mt-3" onClick={nextStep}>{unit === 3 ? "最後一個問題" : "和圖形對照"} <Icon name="arrow" /></Btn>}
+      <Msg m={msg} />
+    </div>;
+  } else if (step === "compare") {
+    const rows = [["目測", guess ? `(${dtxt(guess[0])}, ${dtxt(guess[1])})` : "—"],
+      ["拖動觀察", slideSkip ? "直接讀出" : found ? (found.type === "zero" ? `重合在 ${useY ? "y" : "x"} = ${dtxt(found.v)}` : `夾在 ${useY ? "y" : "x"} = ${dtxt(found.lo)} 和 ${dtxt(found.hi)} 之間`) : "—"]];
+    panel = <div className="text-left">
+      <div className="rounded-2xl border border-slate-200 divide-y divide-slate-100 text-lg">
+        {rows.map(r => <div key={r[0]} className="flex justify-between px-4 py-2"><span className="text-slate-500 font-bold">{r[0]}</span><span className="math-font font-black">{r[1]}</span></div>)}
+        <div className="flex justify-between px-4 py-2 bg-indigo-50"><span className="text-slate-500 font-bold">代數解</span><span className="font-black text-indigo-700"><Pt x={P.x} y={P.y} /> {(!Number.isInteger(P.x * 2) || !Number.isInteger(P.y * 2)) && <span className="text-sm text-slate-500">≈ ({txt(Math.round(P.x * 100) / 100)}, {txt(Math.round(P.y * 100) / 100)})</span>}</span></div>
+      </div>
+      {sub === 0 && <>
+        <p className="text-lg text-slate-700 mt-3">哪一個是交點的<b>精確</b>坐標？</p>
+        <div className="flex gap-2 flex-wrap mt-2">
+          {["目測的", "拖動夾出來的", "代數算出來的"].map((t, i) => <Btn key={t} kind="ghost" onClick={() => i === 2 ? (setSub(1), setMsg({ ok: true, t: "圖形告訴我們交點「大約」在哪裡；代數才算得出精確的值。交點是分數時，看圖一定有誤差。" })) : setMsg({ ok: false, t: i === 0 ? "眼睛估計的值，代回兩個式子會剛好成立嗎？" : "滑桿每次只走 0.1，如果交點是 1/3 這種數，滑得到嗎？" })}>{t}</Btn>)}
+        </div></>}
+      <Msg m={msg} />
+      {sub === 1 && <div className="mt-3"><p className="text-lg text-slate-700">圖上的交點，和你用代數算出的解，是同一個點嗎？</p>
+        <div className="flex gap-2 flex-wrap mt-2"><Btn onClick={() => { setSub(2); setMsg(null); }}>是同一個點</Btn><Btn kind="ghost" onClick={() => setMsg({ ok: false, t: "看看右圖：把滑桿拉到重合處的交點，和上表的代數解比一比。" })}>不一樣</Btn></div></div>}
+      {sub === 2 && <div className="mt-3"><p className="text-lg text-slate-700">這是<b>必然</b>的，還是這一題<b>湊巧</b>？</p>
+        <div className="flex gap-2 flex-wrap mt-2">
+          <Btn onClick={() => setSub(3)}>一定是必然的</Btn><Btn kind="ghost" onClick={() => setSub(3)}>可能是湊巧</Btn></div></div>}
+      {sub === 3 && <div className="mt-3">{round === 1 ? <><p className="text-lg text-slate-700">換一組不同的數據，再檢驗一次！</p><Btn className="mt-2" onClick={nextRound}>下一題 <Icon name="arrow" /></Btn></> :
+        <><p className="text-lg text-slate-700">連續兩題不同數據都一樣：<b>兩直線的交點坐標，就是聯立方程式的解。</b></p>
+          <p className="text-lg text-slate-700 mt-2">反過來想：如果先看到交點，它一定是方程式的解嗎？</p>
+          <Btn className="mt-2" onClick={() => goUnit(2)}>進入 ② 由交點證解 <Icon name="arrow" /></Btn></>}</div>}
+    </div>;
+  } else if (step === "sub") {
+    panel = <div className="text-left">
+      <p className="text-base text-slate-700">右圖兩直線交於 <Pt x={P.x} y={P.y} className="font-black text-slate-900" />。把它代入兩個式子的左邊，算算看：</p>
+      {[["v1", eq1, "text-indigo-700"], ["v2", eq2, "text-rose-700"]].map(([id, e, c]) => <div key={id} className="mt-3 p-3 rounded-2xl border-2 border-slate-100 flex items-center gap-2 flex-wrap text-xl">
+        <span className={`font-black ${c}`}><Sub e={e} x={P.x} y={P.y} /></span> = <Field id={id} label="計算結果" value={ans[id]} active={active} setActive={setActive} ok={okF[id]} />
+        {!okF[id] ? <Btn kind="dark" className="!py-2" onClick={() => checkSubs(id)}>檢查</Btn> : <span className="text-base font-bold text-emerald-700">＝ 右邊的 {txt(e.c)} ✔</span>}
+      </div>)}
+      <Msg m={msg} />
+      {okF.v1 && okF.v2 && sub === 0 && <div className="mt-3"><p className="text-lg text-slate-700">代入後兩個式子都成立。所以交點是這組聯立方程式的解嗎？</p>
+        <div className="flex gap-2 flex-wrap mt-2"><Btn onClick={() => { setSub(1); setMsg(null); }}>是解</Btn><Btn kind="ghost" onClick={() => setMsg({ ok: false, t: "聯立方程式的解，要同時讓兩個式子成立。剛剛的交點有做到嗎？" })}>還不確定</Btn></div></div>}
+      {sub === 1 && <div className="mt-3">{round === 1 ? <><p className="text-lg text-slate-700">這是必然還是湊巧？換一組數據再檢驗！</p><Btn className="mt-2" onClick={nextRound}>下一題 <Icon name="arrow" /></Btn></> :
+        <><p className="text-lg text-slate-700">兩題都成立：交點在藍線上，所以讓藍線的式子成立；也在紅線上，所以讓紅線的式子成立。<b>交點就是解。</b></p>
+          <Btn className="mt-2" onClick={() => { setStep("reverse"); setSub(0); setMsg(null); }}>再反過來想一想 <Icon name="arrow" /></Btn></>}</div>}
+    </div>;
+  } else if (step === "reverse") {
+    const opts = [["只在藍線上", "它也讓紅線的式子成立喔。讓紅線式子成立的點，在哪裡？"], ["只在紅線上", "它也讓藍線的式子成立喔。讓藍線式子成立的點，在哪裡？"], ["同時在兩條線上，就是交點", null], ["不一定在線上", "讓藍線式子成立的點，都在藍線上（第一課學過：線上的點都是解，不在線上的都不是）。"]];
+    panel = <div className="text-left">
+      <p className="text-lg text-slate-700 leading-relaxed">反過來：如果有一組 <i className="var-style">x</i>、<i className="var-style">y</i> <b>同時</b>讓兩個式子都成立，這個點會在哪裡？</p>
+      {sub === 0 && <div className="flex flex-col gap-2 mt-3">{opts.map(([t, m]) => <Btn key={t} kind="ghost" className="!justify-start" onClick={() => m ? setMsg({ ok: false, t: m }) : (setSub(1), setMsg(null))}>{t}</Btn>)}</div>}
+      <Msg m={msg} />
+      {sub === 1 && <div className="mt-3 p-4 rounded-2xl bg-indigo-50 border-2 border-indigo-200">
+        <p className="text-xl font-black text-indigo-900 text-center">聯立方程式的解 ⇔ 兩直線的交點</p>
+        <p className="text-base text-slate-700 mt-2">解一定是交點，交點也一定是解。所以以後要畫聯立方程式的圖形，可以先算出解（交點），每條線再多找一個解，就能很快畫出兩條線。</p>
+        <div className="flex gap-2 flex-wrap mt-3"><Btn onClick={() => goUnit(3)}>挑戰 ③ 情境：會合點 <Icon name="arrow" /></Btn></div>
+      </div>}
+    </div>;
+  } else if (step === "school") {
+    panel = <div className="text-left">
+      <p className="text-lg text-slate-700">會合點是 <Pt x={P.x} y={P.y} className="font-black text-indigo-700" />，空投補給可以精準投下了！</p>
+      <p className="text-lg text-slate-700 mt-2">地圖上的🏫學校在 <b className="math-font">(−2, 3)</b>。A 小隊的路線 <EqText e={eq1} className="font-black text-indigo-600" /> 會經過學校嗎？把學校的坐標代入左邊：</p>
+      <div className="flex items-center gap-2 mt-3 text-xl flex-wrap"><span className="font-black text-indigo-700"><Sub e={eq1} x={SCHOOL[0]} y={SCHOOL[1]} /></span> = <Field id="sc" label="計算結果" value={ans.sc} active={active} setActive={setActive} ok={okF.sc} />
+        {!okF.sc && <Btn kind="dark" className="!py-2" onClick={() => { const v = parseAns(ans.sc); if (near(v, eq1.a * SCHOOL[0] + eq1.b * SCHOOL[1])) { setOkF(f => ({ ...f, sc: true })); setActive(null); setMsg(null); } else setMsg({ ok: false, t: "再算一次：先算每一項，注意負號。" }); }}>檢查</Btn>}</div>
+      {okF.sc && sub === 0 && <div className="mt-3"><p className="text-lg text-slate-700">所以 A 小隊會經過學校嗎？</p><div className="flex gap-2 mt-2">
+        <Btn onClick={() => near(eq1.a * SCHOOL[0] + eq1.b * SCHOOL[1], eq1.c) ? (setSub(1), setMsg(null)) : setMsg({ ok: false, t: `算出的值和右邊的 ${txt(eq1.c)} 一樣嗎？` })}>會經過</Btn>
+        <Btn kind="ghost" onClick={() => !near(eq1.a * SCHOOL[0] + eq1.b * SCHOOL[1], eq1.c) ? (setSub(1), setMsg(null)) : setMsg({ ok: false, t: `算出的值和右邊的 ${txt(eq1.c)} 一樣嗎？一樣代表什麼？` })}>不會經過</Btn></div></div>}
+      <Msg m={msg} />
+      {sub === 1 && <Msg m={{ ok: true, t: "等號成立，所以 (−2, 3) 是 A 路線方程式的解，學校就在 A 路線上。點在線上 ⇔ 坐標是方程式的解。" }} />}
+      {sub === 1 && <div className="mt-3 flex gap-2 flex-wrap"><Btn onClick={() => startProblem(1, 1, set)}>回到 ① 重新開始</Btn></div>}
+    </div>;
+  }
 
-            const checkUnit1Ans = useCallback(() => {
-                const ux = parseValueObj(userAns.x); const uy = parseValueObj(userAns.y);
-                if (isNaN(ux) || isNaN(uy)) { setFeedback('invalid'); return; }
-                if (Math.abs(ux - (intersection?.x || 0)) < 0.01 && Math.abs(uy - (intersection?.y || 0)) < 0.01) {
-                    setFeedback('correct');
-                    setTimeout(() => { setMode('explore'); setCurrentX(range.min); setActiveField(null); }, 1000);
-                } else { setFeedback('wrong'); }
-            }, [userAns, intersection]);
+  // ---------- 圖形 ----------
+  const showLine = k => step !== "draw" ? true : lineDone[k];
+  const showP = (unit === 2) || (unit === 1 && step === "compare") || (unit === 3 && step === "school");
+  const grid = [];
+  for (let i = -R; i <= R; i++) {
+    grid.push(<line key={"gx" + i} x1={cx(i)} y1={cy(R)} x2={cx(i)} y2={cy(-R)} stroke="#e2e8f0" strokeWidth="1.5" />);
+    grid.push(<line key={"gy" + i} x1={cx(-R)} y1={cy(i)} x2={cx(R)} y2={cy(i)} stroke="#e2e8f0" strokeWidth="1.5" />);
+    if (i !== 0) {
+      grid.push(<text key={"tx" + i} x={cx(i)} y={cy(0) + 20} fontSize="15" textAnchor="middle" fill="#64748b" fontWeight="700" className="math-font">{i < 0 ? "−" + (-i) : i}</text>);
+      grid.push(<text key={"ty" + i} x={cx(0) - 8} y={cy(i) + 5} fontSize="15" textAnchor="end" fill="#64748b" fontWeight="700" className="math-font">{i < 0 ? "−" + (-i) : i}</text>);
+    }
+  }
+  const slidePts = step === "slide" && !slideSkip ? ptsAt(s) : null;
 
-            const checkUnit2Sub = useCallback((id) => {
-                const val = parseValueObj(subInputs[`val${id}`]);
-                const targetC = id === 1 ? eq1.c : eq2.c;
-                const isOk = !isNaN(val) && Math.abs(val - targetC) < 0.001;
-                setSubFeedback(prev => {
-                    const next = { ...prev, [`f${id}`]: isOk ? 'correct' : 'wrong' };
-                    const otherId = id === 1 ? 2 : 1;
-                    if (isOk && next[`f${otherId}`] === 'correct') { setTimeout(() => setInquiryStage(1), 300); }
-                    return next;
-                });
-            }, [subInputs, eq1.c, eq2.c]);
+  return (
+    <div className="flex flex-col min-h-screen">
+      <nav className="bg-white/90 border-b border-slate-200 px-3 md:px-6 py-2.5 flex items-center justify-between gap-2 flex-wrap shadow-sm">
+        <div className="font-black text-lg md:text-xl text-slate-700">代數<span className="text-indigo-600"> & </span>幾何的對話</div>
+        <div className="flex bg-slate-200/60 p-1 rounded-2xl">
+          {["① 由圖看交點", "② 由交點證解", "③ 情境：會合點"].map((t, i) => (
+            <button key={i} onClick={() => goUnit(i + 1)} className={`px-3 md:px-5 py-2 rounded-xl text-sm md:text-base font-black transition-all ${unit === i + 1 ? "bg-white shadow text-indigo-700" : "text-slate-600 hover:text-slate-900"}`}>{t}</button>
+          ))}
+        </div>
+      </nav>
 
-            const handleSetupConfirm = useCallback(() => {
-                const n1 = { a: parseFloat(setupEqs.a1) || 0, b: parseFloat(setupEqs.b1) || 0, c: parseFloat(setupEqs.c1) || 0, color: '#6366f1' };
-                const n2 = { a: parseFloat(setupEqs.a2) || 0, b: parseFloat(setupEqs.b2) || 0, c: parseFloat(setupEqs.c2) || 0, color: '#f43f5e' };
-                if (n1.a * n2.b - n2.a * n1.b === 0) return;
-                setEq1(n1); setEq2(n2); setMode('quiz'); setUserAns({ x: { ...initialValue }, y: { ...initialValue } }); setFeedback(null); setActiveField(null); setCurrentX(range.min);
-            }, [setupEqs]);
+      <main className="flex-1 p-3 lg:p-5 flex flex-col items-center">
+        <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+          <div className="bg-white p-4 md:p-5 rounded-3xl shadow-xl border border-slate-100">
+            <div className="flex justify-between items-center gap-2 flex-wrap mb-3">
+              <span className="text-sm font-black text-slate-500">{unit === 3 ? "情境題" : `第 ${round} 題`}</span>
+              {unit !== 3 && <div className="flex gap-1 flex-wrap">
+                {[["course", "課程題"], ["int", "整數交點"], ["frac", "分數交點"], ["hv", "水平/鉛垂線"], ["custom", "自訂"]].map(([k, t]) =>
+                  <button key={k} onClick={() => chooseSet(k)} className={`px-2.5 py-1 rounded-full text-xs md:text-sm font-black border ${set === k ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-slate-600 border-slate-200"}`}>{t}</button>)}
+              </div>}
+            </div>
+            <div className="bg-slate-50 rounded-2xl p-3 border border-slate-100 flex items-center justify-center mb-3">
+              <div className="text-5xl font-thin text-slate-300 mr-3">{"{"}</div>
+              <div className="flex flex-col gap-1 text-2xl md:text-3xl font-black">
+                <div className="text-indigo-700">{unit === 3 && <span className="text-sm mr-2 align-middle">A</span>}<EqText e={eq1} /></div>
+                <div className="text-rose-700">{unit === 3 && <span className="text-sm mr-2 align-middle">B</span>}<EqText e={eq2} /></div>
+              </div>
+            </div>
+            {steps && <div className="flex gap-1 mb-3 flex-wrap">{steps.map(([k, t], i) => <span key={k} className={`px-2 py-1 rounded-lg text-xs font-black ${i === stepIdx ? "bg-indigo-600 text-white" : i < stepIdx ? "bg-indigo-100 text-indigo-700" : "bg-slate-100 text-slate-400"}`}>{i + 1} {t}</span>)}</div>}
+            {panel}
+          </div>
 
-            const handleKeypadPress = useCallback((key) => {
-                if (!activeField) return;
-                const { type, name, part } = activeField;
-                
-                if (key === 'FRACTION_TOGGLE') {
-                    const toggle = (prev) => {
-                        const item = prev[name];
-                        if (item.type === 'simple') {
-                            setActiveField(f => ({ ...f, part: 'n' }));
-                            return { ...prev, [name]: { type: 'fraction', n: item.val, d: '' } };
-                        } else {
-                            setActiveField(f => ({ ...f, part: 'val' }));
-                            return { ...prev, [name]: { type: 'simple', val: item.n } };
-                        }
-                    };
-                    if (type === 'ans') setUserAns(toggle);
-                    else if (type === 'sub') setSubInputs(toggle);
-                    return;
-                }
+          <div className={`bg-white p-2 md:p-3 rounded-3xl shadow-xl border border-slate-100 relative ${unit === 3 ? "bg-[#f1f7ee]" : ""}`}>
+            <svg ref={svgRef} viewBox={`0 0 ${SIZE} ${SIZE}`} className="w-full h-auto" style={{ touchAction: "manipulation", cursor: (step === "draw" || (step === "guess" && !guess)) ? "crosshair" : "default" }} onClick={onGraph}>
+              {unit === 3 && <rect x={cx(-R)} y={cy(R)} width={2 * R * U} height={2 * R * U} fill="#eaf4e4" />}
+              {grid}
+              <line x1={cx(-R)} y1={cy(0)} x2={cx(R)} y2={cy(0)} stroke="#475569" strokeWidth="2.5" />
+              <line x1={cx(0)} y1={cy(-R)} x2={cx(0)} y2={cy(R)} stroke="#475569" strokeWidth="2.5" />
+              <text x={cx(R) + 10} y={cy(0) + 5} fontSize="17" className="var-style" fill="#334155">x</text>
+              <text x={cx(0) + 8} y={cy(R) - 8} fontSize="17" className="var-style" fill="#334155">y</text>
+              {unit === 3 && <g><text x={cx(SCHOOL[0])} y={cy(SCHOOL[1]) + 7} fontSize="20" textAnchor="middle">🏫</text><text x={cx(SCHOOL[0])} y={cy(SCHOOL[1]) - 14} fontSize="13" textAnchor="middle" fill="#334155" fontWeight="700">學校</text></g>}
+              {[0, 1].map(k => { const sg = seg(pair[k]); return showLine(k) && sg && <line key={"l" + k} x1={cx(sg[0][0])} y1={cy(sg[0][1])} x2={cx(sg[1][0])} y2={cy(sg[1][1])} stroke={pair[k].color} strokeWidth="6" opacity="0.55" strokeLinecap="round" />; })}
+              {step === "draw" && [0, 1].map(k => drawn[k].map((p, i) => <circle key={k + "d" + i} cx={cx(p[0])} cy={cy(p[1])} r="8" fill={pair[k].color} stroke="#fff" strokeWidth="2.5" />))}
+              {guess && step !== "draw" && <g><circle cx={cx(guess[0])} cy={cy(guess[1])} r="9" fill="none" stroke="#d97706" strokeWidth="3" strokeDasharray="4 3" /><text x={cx(guess[0]) + 12} y={cy(guess[1]) - 10} fontSize="13" fill="#b45309" fontWeight="800">目測</text></g>}
+              {slidePts && slidePts.map((p, k) => Math.abs(p[0]) <= R + 0.5 && Math.abs(p[1]) <= R + 0.5 && <circle key={"sp" + k} cx={cx(p[0])} cy={cy(p[1])} r="10" fill={pair[k].color} stroke="#fff" strokeWidth="3" />)}
+              {slidePts && <line x1={cx(useY ? -R : s)} y1={cy(useY ? s : -R)} x2={cx(useY ? R : s)} y2={cy(useY ? s : R)} stroke="#94a3b8" strokeWidth="1.5" strokeDasharray="5 5" />}
+              {showP && P && <g><circle cx={cx(P.x)} cy={cy(P.y)} r="9" fill="#fff" stroke="#0f172a" strokeWidth="4" />
+                <foreignObject x={cx(P.x) + (P.x > 2.5 ? -120 : 14)} y={cy(P.y) + (P.y > 3 ? 10 : -50)} width="110" height="44"><div className="inline-flex items-center gap-0.5 text-base font-black text-slate-800 bg-white/95 px-2 py-0.5 rounded-lg border-2 border-indigo-200 whitespace-nowrap"><Pt x={P.x} y={P.y} /></div></foreignObject></g>}
+            </svg>
+            {unit === 1 && step === "draw" && !lineDone[0] && !lineDone[1] && drawn[0].length === 0 && <div className="absolute bottom-2 left-0 right-0 text-center text-sm font-bold text-slate-500 pointer-events-none">👆 點坐標平面放點</div>}
+          </div>
+        </div>
+      </main>
 
-                const update = (prev) => {
-                    const item = { ...prev[name] };
-                    if (key === 'CLEAR') {
-                        if (item.type === 'simple') item.val = '';
-                        else { item.n = ''; item.d = ''; setActiveField(f => ({ ...f, part: 'n' })); }
-                    } else if (key === 'BACK') {
-                        if (item.type === 'simple') item.val = String(item.val).slice(0, -1);
-                        else item[part] = String(item[part]).slice(0, -1);
-                    } else {
-                        if (item.type === 'simple') item.val = String(item.val) + key;
-                        else item[part] = String(item[part]) + key;
-                    }
-                    return { ...prev, [name]: item };
-                };
+      {active && (
+        <div style={kbPos ? { left: kbPos.x, top: kbPos.y } : { right: 16, bottom: 16 }} className="fixed w-[290px] max-w-[94vw] bg-white rounded-3xl shadow-[0_20px_60px_rgba(0,0,0,0.35)] border border-slate-200 z-[100] overflow-hidden">
+          <div onMouseDown={e => { const r = e.currentTarget.parentNode.getBoundingClientRect(); drag.current = { dx: e.clientX - r.left, dy: e.clientY - r.top }; }}
+            onTouchStart={e => { const r = e.currentTarget.parentNode.getBoundingClientRect(); const t = e.touches[0]; drag.current = { dx: t.clientX - r.left, dy: t.clientY - r.top }; }}
+            className="h-9 bg-slate-900 flex items-center justify-center cursor-move text-white/60"><Icon name="grip" /></div>
+          <div className="p-3 grid grid-cols-4 gap-2">
+            {["7", "8", "9", "B", "4", "5", "6", "C", "1", "2", "3", "-", "0", ".", "/", "OK"].map(k => (
+              <button key={k} onClick={e => { e.stopPropagation(); k === "OK" ? setActive(null) : press(k); }}
+                className={`h-12 rounded-2xl font-black text-xl active:scale-95 flex items-center justify-center ${k === "OK" ? "bg-indigo-600 text-white" : k === "C" ? "bg-rose-50 text-rose-600" : k === "B" ? "bg-amber-50 text-amber-700" : k === "/" ? "bg-indigo-50 text-indigo-700 border-2 border-indigo-200" : "bg-slate-100 text-slate-800"}`}>
+                {k === "B" ? <Icon name="back" /> : k === "OK" ? <Icon name="check" size={24} /> : k === "/" ? "分數" : k === "-" ? "±" : k}
+              </button>))}
+          </div>
+        </div>
+      )}
 
-                if (type === 'ans') { setUserAns(update); setFeedback(null); }
-                else if (type === 'sub') { setSubInputs(update); setSubFeedback(prev => ({ ...prev, [name === 'val1' ? 'f1' : 'f2']: null })); }
-                else if (type === 'setup') {
-                    setSetupEqs(prev => ({ ...prev, [name]: key === 'BACK' ? prev[name].slice(0, -1) : key === 'CLEAR' ? '' : prev[name] + key }));
-                }
-            }, [activeField, subFeedback]);
+      {showSetup && (
+        <div className="fixed inset-0 bg-slate-900/50 z-[200] flex items-center justify-center p-4" onClick={() => setShowSetup(false)}>
+          <div className="bg-white rounded-3xl p-6 w-full max-w-md shadow-2xl" onClick={e => e.stopPropagation()}>
+            <h3 className="text-xl font-black mb-1">自訂聯立方程式</h3>
+            <p className="text-sm text-slate-500 mb-4">格式 <i>a</i>x + <i>b</i>y = <i>c</i>，填整數；水平線 a 填 0，鉛垂線 b 填 0。</p>
+            {[["1", "text-indigo-700"], ["2", "text-rose-700"]].map(([n, c]) => <div key={n} className={`flex items-center gap-1 mb-3 text-xl font-black math-font ${c}`}>
+              <input className="w-16 border-2 border-slate-200 rounded-xl text-center py-1.5" value={setupIn["a" + n]} onChange={e => setSetupIn({ ...setupIn, ["a" + n]: e.target.value })} /><i className="var-style">x</i> +
+              <input className="w-16 border-2 border-slate-200 rounded-xl text-center py-1.5" value={setupIn["b" + n]} onChange={e => setSetupIn({ ...setupIn, ["b" + n]: e.target.value })} /><i className="var-style">y</i> =
+              <input className="w-16 border-2 border-slate-200 rounded-xl text-center py-1.5" value={setupIn["c" + n]} onChange={e => setSetupIn({ ...setupIn, ["c" + n]: e.target.value })} />
+            </div>)}
+            {setupMsg && <p className="text-rose-600 font-bold text-sm mb-3">{setupMsg}</p>}
+            <div className="flex gap-2"><Btn onClick={confirmSetup}>開始</Btn><Btn kind="ghost" onClick={() => setShowSetup(false)}>取消</Btn></div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
-            useEffect(() => {
-                const onKeyDown = (e) => {
-                    if (!activeField) return;
-                    if (e.key >= '0' && e.key <= '9') handleKeypadPress(e.key);
-                    else if (e.key === '.' || e.key === '-') handleKeypadPress(e.key);
-                    else if (e.key === 'Backspace') handleKeypadPress('BACK');
-                    else if (e.key === 'Delete') handleKeypadPress('CLEAR');
-                    else if (e.key === '/') { e.preventDefault(); handleKeypadPress('FRACTION_TOGGLE'); }
-                    else if (e.key === 'ArrowDown' || e.key === 'Tab') {
-                        e.preventDefault();
-                        const item = activeField.type === 'ans' ? userAns[activeField.name] : subInputs[activeField.name];
-                        if (item.type === 'fraction' && activeField.part === 'n') { setActiveField(f => ({ ...f, part: 'd' })); }
-                        else if (e.key === 'Tab') { setActiveField(f => ({ ...f, part: f.part === 'n' ? 'd' : 'n' })); }
-                    }
-                    else if (e.key === 'ArrowUp') {
-                        e.preventDefault();
-                        const item = activeField.type === 'ans' ? userAns[activeField.name] : subInputs[activeField.name];
-                        if (item.type === 'fraction' && activeField.part === 'd') { setActiveField(f => ({ ...f, part: 'n' })); }
-                    }
-                    else if (e.key === 'Enter') {
-                        if (mode === 'setup') handleSetupConfirm();
-                        else if (unit === 1 && mode === 'quiz') checkUnit1Ans();
-                        else if (unit === 2) { checkUnit2Sub(1); checkUnit2Sub(2); }
-                    }
-                    else if (e.key === 'Escape') setActiveField(null);
-                };
-                window.addEventListener('keydown', onKeyDown);
-                return () => window.removeEventListener('keydown', onKeyDown);
-            }, [activeField, handleKeypadPress, checkUnit1Ans, checkUnit2Sub, handleSetupConfirm, mode, unit, userAns, subInputs]);
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
 
-            const startNextRound = () => {
-                const p = generateRandomProblem();
-                setEq1(p.eq1); setEq2(p.eq2); setRound(prev => prev + 1); setMode(unit === 1 ? 'quiz' : 'explore');
-                setUserAns({ x: { ...initialValue }, y: { ...initialValue } });
-                setSubInputs({ val1: { ...initialValue }, val2: { ...initialValue } });
-                setSubFeedback({ f1: null, f2: null });
-                setFeedback(null); setInquiryStage(0); setCurrentX(range.min); setFinalConclusion(false);
-            };
-
-            const startDrag = (e) => {
-                const cx = e.type === 'touchstart' ? e.touches[0].clientX : e.clientX;
-                const cy = e.type === 'touchstart' ? e.touches[0].clientY : e.clientY;
-                setIsDragging(true); dragOffset.current = { x: cx - panelPos.x, y: cy - panelPos.y };
-            };
-
-            useEffect(() => {
-                const onMove = (e) => {
-                    if (!isDragging) return;
-                    const cx = e.type === 'touchmove' ? e.touches[0].clientX : e.clientX;
-                    const cy = e.type === 'touchmove' ? e.touches[0].clientY : e.clientY;
-                    setPanelPos({ x: cx - dragOffset.current.x, y: cy - dragOffset.current.y });
-                };
-                if (isDragging) {
-                    window.addEventListener('mousemove', onMove); window.addEventListener('mouseup', () => setIsDragging(false));
-                    window.addEventListener('touchmove', onMove, { passive: false }); window.addEventListener('touchend', () => setIsDragging(false));
-                }
-                return () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('touchmove', onMove); };
-            }, [isDragging]);
-
-            const isNearIntersection = unit === 1 && mode === 'explore' && intersection && Math.abs(currentX - intersection.x) < 0.15;
-            useEffect(() => {
-                if (isNearIntersection && !finalConclusion && inquiryStage === 0) setInquiryStage(1);
-            }, [isNearIntersection, finalConclusion, inquiryStage]);
-
-            const tableData = useMemo(() => {
-                const data = [];
-                for (let x = range.min; x <= currentX + 0.01; x += 0.5) {
-                    data.push({ x: x, y1: getYValue(eq1, x), y2: getYValue(eq2, x) });
-                }
-                return data.reverse(); 
-            }, [currentX, eq1, eq2, getYValue]);
-
-            return (
-                <div className="flex flex-col min-h-screen">
-                    {/* Navigation */}
-                    <nav className="bg-white/80 backdrop-blur-md border-b border-slate-200/50 px-4 md:px-8 py-3 flex items-center justify-between shadow-sm z-50">
-                        <div className="flex items-center gap-2 md:gap-3 font-black text-lg md:text-xl tracking-tight text-slate-700">
-                            <div className="bg-indigo-600 p-1.5 md:p-2 rounded-xl text-white shadow-lg shadow-indigo-100"><Icon name="layers" size={20} /></div>
-                            代數<span className="text-indigo-600"> & </span>幾何
-                        </div>
-                        <div className="flex bg-slate-200/50 p-1 md:p-1.5 rounded-xl md:rounded-2xl">
-                            {['由解找交點', '由交點證解'].map((t, i) => (
-                                <button key={i} onClick={() => { setUnit(i+1); initProblem(); }} className={`px-3 md:px-6 py-1.5 md:py-2 rounded-lg md:rounded-xl text-xs md:text-sm font-black transition-all ${unit === i+1 ? 'bg-white shadow-md text-indigo-600' : 'text-slate-500 hover:text-slate-800'}`}>{t}</button>
-                            ))}
-                        </div>
-                    </nav>
-
-                    <main className="flex-1 p-3 lg:p-5 flex flex-col items-center overflow-x-hidden">
-                        {/* Main Grid */}
-                        <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch mb-3 text-center">
-                            
-                            {/* Left Panel: Equations & Input */}
-                            <div className="bg-white p-4 md:p-5 rounded-3xl md:rounded-[2.5rem] shadow-xl border border-white flex flex-col justify-between relative">
-                                <div className="flex justify-between items-center mb-3">
-                                    <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5"><Icon name="target" size={14} className="text-indigo-500" /> Equations {round > 1 && `(${round})`}</span>
-                                    {unit === 1 && (
-                                        <button onClick={() => setMode(mode === 'setup' ? 'quiz' : 'setup')} className="text-[10px] bg-slate-100 text-indigo-600 px-3 md:px-4 py-1 md:py-1.5 rounded-full font-black hover:bg-indigo-600 hover:text-white transition-all shadow-sm flex items-center">
-                                            <Icon name="settings-2" size={12} className="mr-1"/> 自訂
-                                        </button>
-                                    )}
-                                </div>
-
-                                {}
-                                <div className="bg-slate-50/50 rounded-2xl md:rounded-3xl p-4 md:p-5 border border-slate-100 mb-3 flex items-center justify-center min-h-[100px] overflow-x-auto no-scrollbar">
-                                    <div className="text-4xl md:text-5xl font-thin text-slate-200 mr-3 md:mr-5">{"{"}</div>
-                                    <div className="flex flex-col gap-2 md:gap-3">
-                                        <div className="text-indigo-600 drop-shadow-sm">{formatEqStr(eq1.a, eq1.b, eq1.c)}</div>
-                                        <div className="text-rose-500 drop-shadow-sm">{formatEqStr(eq2.a, eq2.b, eq2.c)}</div>
-                                    </div>
-                                </div>
-
-                                {}
-                                {unit === 1 ? (
-                                    <div className={`space-y-3 ${mode === 'explore' ? 'opacity-30 pointer-events-none' : ''}`}>
-                                        <div className="grid grid-cols-2 gap-3">
-                                            {['x', 'y'].map(f => (
-                                                <div key={f} 
-                                                    className={`border-2 md:border-[3px] rounded-2xl md:rounded-3xl text-center transition-all cursor-pointer flex flex-col items-center justify-center min-h-[90px] md:min-h-[100px] ${activeField?.name === f ? 'border-indigo-500 bg-white shadow-lg ring-4 ring-indigo-50' : 'bg-white border-slate-100 hover:border-slate-300'}`}
-                                                >
-                                                    <span className="text-[9px] block text-slate-400 font-black mb-1 uppercase tracking-[0.15em]">
-                                                        <span className="var-style">{f}</span> 的數值
-                                                    </span>
-                                                    <div className="flex-1 flex items-center justify-center w-full">
-                                                        {userAns[f].type === 'simple' ? (
-                                                            <div onClick={(e) => { e.stopPropagation(); setActiveField({ type: 'ans', name: f, part: 'val' }); }} className="text-3xl md:text-4xl font-black text-slate-800 math-font">{userAns[f].val || '?'}</div>
-                                                        ) : (
-                                                            <div className="flex flex-col items-center scale-75 md:scale-90">
-                                                                <span onClick={(e) => { e.stopPropagation(); setActiveField({ type: 'ans', name: f, part: 'n' }); }} className={`px-3 md:px-4 py-0.5 rounded-lg md:rounded-xl text-2xl md:text-3xl font-black transition-all math-font ${activeField?.part === 'n' && activeField?.name === f ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-800 hover:bg-slate-50'}`}>{userAns[f].n || '分子'}</span>
-                                                                <div className="w-10 md:w-14 h-1 bg-slate-800 my-1 rounded-full"></div>
-                                                                <span onClick={(e) => { e.stopPropagation(); setActiveField({ type: 'ans', name: f, part: 'd' }); }} className={`px-3 md:px-4 py-0.5 rounded-lg md:rounded-xl text-2xl md:text-3xl font-black transition-all math-font ${activeField?.part === 'd' && activeField?.name === f ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-800 hover:bg-slate-50'}`}>{userAns[f].d || '分母'}</span>
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            ))}
-                                        </div>
-                                        <div className="min-h-[50px] pt-1">
-                                            {mode === 'quiz' && (
-                                                <button onClick={checkUnit1Ans} className="w-full bg-slate-900 text-white py-2.5 md:py-3 rounded-xl font-black text-base md:text-lg shadow-xl hover:bg-indigo-700 active:scale-[0.98] transition-all flex items-center justify-center gap-2">驗證答案 <Icon name="arrow-right" size={18} /></button>
-                                            )}
-                                            {feedback === 'wrong' && (
-                                                <div className="p-1 bg-rose-50 border border-rose-100 rounded-xl text-rose-600 text-sm md:text-base font-black flex items-center justify-center gap-2 animate-slide-down">
-                                                    <Icon name="alert-circle" size={16} /> 提示：你的答案有誤喲
-                                                </div>
-                                            )}
-                                            {feedback === 'invalid' && <div className="p-1 text-amber-600 text-sm md:text-base font-black text-center">請輸入完整數值</div>}
-                                            {feedback === 'correct' && <div className="p-1 text-emerald-600 text-sm md:text-base font-black text-center animate-pulse">正確答案！</div>}
-                                        </div>
-                                    </div>
-                                ) : (
-                                    <div className="space-y-3">
-                                        <p className="text-[10px] font-black text-indigo-700 text-center uppercase tracking-widest bg-indigo-50 py-1.5 md:py-2 rounded-xl italic">來驗證交點坐標是否為方程式的解</p>
-                                        {[1, 2].map(id => (
-                                            <div key={id} className={`p-3 md:p-4 rounded-xl md:rounded-2xl border-2 md:border-[3px] transition-all overflow-x-auto no-scrollbar ${subFeedback[`f${id}`] === 'correct' ? 'border-emerald-100 bg-emerald-50/30' : 'border-slate-50 bg-white'}`}>
-                                                <div className="flex items-center justify-center gap-1 md:gap-2 text-base md:text-xl mb-2 leading-relaxed whitespace-nowrap">
-                                                    <span className="text-slate-400 font-bold math-font">{id === 1 ? eq1.a : eq2.a}</span>
-                                                    (<FractionDisplay val={intersection?.x} className="text-indigo-600" />)
-                                                    <span className="text-slate-300 math-font">{(id === 1 ? eq1.b : eq2.b) >= 0 ? '+' : '-'}</span>
-                                                    <span className="text-slate-400 font-bold math-font">{Math.abs(id === 1 ? eq1.b : eq2.b)}</span>
-                                                    (<FractionDisplay val={intersection?.y} className="text-indigo-600" />) = 
-                                                    <div 
-                                                        className={`min-w-[60px] md:min-w-[80px] min-h-[45px] md:min-h-[60px] border-[2px] rounded-xl md:rounded-2xl flex flex-col items-center justify-center cursor-pointer transition-all mx-1 ${activeField?.name === `val${id}` ? 'border-indigo-500 bg-white ring-4 ring-indigo-50 shadow-md' : 'border-slate-100 bg-slate-50'}`}
-                                                    >
-                                                        {subInputs[`val${id}`].type === 'simple' ? (
-                                                            <span onClick={(e) => { e.stopPropagation(); setActiveField({ type: 'sub', name: `val${id}`, part: 'val' }); }} className="font-black text-2xl md:text-3xl math-font">{subInputs[`val${id}`].val || '?'}</span>
-                                                        ) : (
-                                                            <div className="flex flex-col items-center py-1 scale-75 md:scale-90">
-                                                                <span onClick={(e) => { e.stopPropagation(); setActiveField({ type: 'sub', name: `val${id}`, part: 'n' }); }} className={`px-2 md:px-4 py-0.5 rounded-md md:rounded-lg font-black text-xl md:text-2xl transition-all math-font ${activeField?.part === 'n' && activeField?.name === `val${id}` ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-800'}`}>{subInputs[`val${id}`].n || '分子'}</span>
-                                                                <div className="w-8 md:w-10 h-0.5 bg-slate-800 my-0.5 md:my-1 rounded-full"></div>
-                                                                <span onClick={(e) => { e.stopPropagation(); setActiveField({ type: 'sub', name: `val${id}`, part: 'd' }); }} className={`px-2 md:px-4 py-0.5 rounded-md md:rounded-lg font-black text-xl md:text-2xl transition-all math-font ${activeField?.part === 'd' && activeField?.name === `val${id}` ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-800'}`}>{subInputs[`val${id}`].d || '分母'}</span>
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                                <button onClick={() => checkUnit2Sub(id)} className="bg-indigo-600 text-white px-4 md:px-5 py-1.5 md:py-2 rounded-lg md:rounded-xl text-xs font-black shadow-lg active:scale-95 transition-all hover:bg-indigo-500">檢查計算</button>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-
-                            {}
-                            <div className="flex flex-col gap-3">
-                                <div className="bg-white p-2 md:p-4 rounded-3xl md:rounded-[3.5rem] shadow-xl border border-white relative flex flex-col items-center justify-center min-h-[306px] overflow-hidden">
-                                    {unit === 1 && mode === 'quiz' && (
-                                        <div className="absolute inset-0 bg-white/80 backdrop-blur-md z-10 flex flex-col items-center justify-center text-slate-400 rounded-3xl md:rounded-[3.5rem] border-4 border-dashed border-slate-50 m-2 md:m-4 text-center">
-                                            <Icon name="lock" size={48} className="opacity-10 mb-2 mx-auto" />
-                                            <p className="font-black text-sm md:text-base px-6 md:px-12 text-slate-500 leading-relaxed uppercase tracking-widest text-center">請先解開左側方程式</p>
-                                        </div>
-                                    )}
-                                    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="overflow-visible drop-shadow-lg scale-75 md:scale-[0.85] origin-center">
-                                        {Array.from({length: 11}).map((_, i) => {
-                                            const val = i - 5;
-                                            const x = toCanvas(val, 'x'); const y = toCanvas(val, 'y');
-                                            return (mode === 'explore' || unit === 2) && (
-                                                <Fragment key={val}>
-                                                    <line x1={padding} y1={y} x2={size-padding} y2={y} stroke="#f1f5f9" strokeWidth="1.5" />
-                                                    <line x1={x} y1={padding} x2={x} y2={size-padding} stroke="#f1f5f9" strokeWidth="1.5" />
-                                                    <text x={x} y={toCanvas(0, 'y') + 24} fontSize="20" textAnchor="middle" fill="#94a3b8" fontWeight="700" className="math-font">{val}</text>
-                                                    <text x={toCanvas(0, 'x') - 20} y={y + 7} fontSize="20" textAnchor="end" fill="#94a3b8" fontWeight="700" className="math-font">{val}</text>
-                                                </Fragment>
-                                            );
-                                        })}
-                                        <line x1={padding} y1={toCanvas(0, 'y')} x2={size-padding} y2={toCanvas(0, 'y')} stroke="#cbd5e1" strokeWidth="4" strokeLinecap="round" />
-                                        <line x1={toCanvas(0, 'x')} y1={padding} x2={toCanvas(0, 'x')} y2={size-padding} stroke="#cbd5e1" strokeWidth="4" strokeLinecap="round" />
-                                        {(mode === 'explore' || unit === 2) && intersection && (
-                                            <Fragment>
-                                                <line x1={toCanvas(range.min, 'x')} y1={toCanvas(getYValue(eq1, range.min), 'y')} x2={toCanvas(range.max, 'x')} y2={toCanvas(getYValue(eq1, range.max), 'y')} stroke={eq1.color} strokeWidth="8" opacity="0.4" strokeLinecap="round" />
-                                                <line x1={toCanvas(range.min, 'x')} y1={toCanvas(getYValue(eq2, range.min), 'y')} x2={toCanvas(range.max, 'x')} y2={toCanvas(getYValue(eq2, range.max), 'y')} stroke={eq2.color} strokeWidth="8" opacity="0.4" strokeLinecap="round" />
-                                            </Fragment>
-                                        )}
-                                        {unit === 1 && mode === 'explore' && (
-                                            <Fragment>
-                                                <circle cx={toCanvas(currentX, 'x')} cy={toCanvas(getYValue(eq1, currentX), 'y')} r="12" fill={eq1.color} className="shadow-2xl ring-4 ring-white" />
-                                                <circle cx={toCanvas(currentX, 'x')} cy={toCanvas(getYValue(eq2, currentX), 'y')} r="12" fill={eq2.color} className="shadow-2xl ring-4 ring-white" />
-                                                {isNearIntersection && !finalConclusion && <circle cx={toCanvas(intersection?.x, 'x')} cy={toCanvas(intersection?.y, 'y')} r="40" fill="none" stroke="#10b981" strokeWidth="5" className="animate-ping" />}
-                                            </Fragment>
-                                        )}
-                                        {(unit === 2 || finalConclusion) && intersection && (
-                                            <g className="animate-fade-in" style={{animationDuration: '700ms'}}>
-                                                <line 
-                                                    x1={toCanvas(intersection.x, 'x')} 
-                                                    y1={toCanvas(intersection.y, 'y')} 
-                                                    x2={toCanvas(intersection.x, 'x') + (intersection.x > 0 ? -40 : 40)} 
-                                                    y2={toCanvas(intersection.y, 'y') + (intersection.y > 0 ? 35 : -35)} 
-                                                    stroke="#cbd5e1" strokeWidth="2" strokeDasharray="4,4"
-                                                />
-                                                <circle cx={toCanvas(intersection.x, 'x')} cy={toCanvas(intersection.y, 'y')} r="14" fill="white" stroke="#1e293b" strokeWidth="5" />
-                                                <foreignObject 
-                                                    x={toCanvas(intersection.x, 'x') + (intersection.x > 0 ? -125 : 30)} 
-                                                    y={toCanvas(intersection.y, 'y') + (intersection.y > 0 ? 25 : -55)} 
-                                                    width="95" 
-                                                    height="40"
-                                                >
-                                                    <div className="flex items-center justify-center gap-1 text-[13px] font-black text-slate-800 bg-white/95 px-2 py-0.5 rounded-lg border-2 border-indigo-200 shadow-xl backdrop-blur-sm whitespace-nowrap">
-                                                        (<FractionDisplay val={intersection.x} /> , <FractionDisplay val={intersection.y} />)
-                                                    </div>
-                                                </foreignObject>
-                                            </g>
-                                        )}
-                                    </svg>
-                                </div>
-
-                                {}
-                                {unit === 1 && mode === 'explore' && (
-                                    <div className="bg-white rounded-3xl shadow-lg border border-slate-100 overflow-hidden animate-slide-right">
-                                        <div className="bg-slate-50 px-4 py-2 border-b border-slate-100 flex items-center justify-between text-[10px] font-black text-slate-500 uppercase tracking-widest">
-                                            <Icon name="table" size={12}/> 數值對比表格
-                                        </div>
-                                        <div className="max-h-[120px] overflow-y-auto no-scrollbar">
-                                            <table className="w-full text-left text-xs">
-                                                <thead className="sticky top-0 bg-white/90 backdrop-blur-md shadow-sm">
-                                                    <tr className="text-[9px] font-bold text-slate-400 border-b border-slate-50">
-                                                        <th className="px-4 py-2"><span className="var-style">x</span></th>
-                                                        <th className="px-4 py-2 text-indigo-600"><span className="var-style">y₁</span></th>
-                                                        <th className="px-4 py-2 text-rose-500"><span className="var-style">y₂</span></th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody className="math-font">
-                                                    {tableData.map((row, idx) => (
-                                                        <tr key={idx} className={`border-b border-slate-50/50 ${idx === 0 ? 'bg-indigo-50/30 font-black text-sm' : ''}`}>
-                                                            <td className="px-4 py-1.5"><FractionDisplay val={row.x}/></td>
-                                                            <td className="px-4 py-1.5 text-indigo-600"><FractionDisplay val={row.y1}/></td>
-                                                            <td className="px-4 py-1.5 text-rose-500"><FractionDisplay val={row.y2}/></td>
-                                                        </tr>
-                                                    ))}
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-
-                        {}
-                        {unit === 1 && mode === 'explore' && !finalConclusion && (
-                            <div className="w-full max-w-4xl bg-indigo-600 px-4 md:px-8 py-3 rounded-2xl shadow-xl flex items-center gap-2 md:gap-4 animate-slide-up">
-                                <div className="hidden sm:flex items-center gap-2 md:gap-4 text-white/90 whitespace-nowrap font-black tracking-widest text-xs lg:text-sm uppercase"><Icon name="move" size={24} className="animate-pulse" /> 拖動尋找重合位置</div>
-                                <input type="range" min={range.min} max={range.max} step="0.1" value={currentX} onChange={(e) => setCurrentX(parseFloat(e.target.value))} className="flex-1 h-2 bg-indigo-400/50 rounded-full appearance-none cursor-pointer accent-white hover:bg-indigo-300 transition-colors mx-2" />
-                                <div className="bg-white text-indigo-700 px-4 md:px-6 py-1.5 md:py-2 rounded-xl font-black text-lg md:text-xl min-w-[100px] md:min-w-[140px] text-center shadow-inner math-font">
-                                    <span className="var-style">x</span> = <FractionDisplay val={currentX}/>
-                                </div>
-                            </div>
-                        )}
-                    </main>
-
-                    {}
-                    {(activeField) && (
-                        <div style={{ left: panelPos.x, top: panelPos.y, position: 'fixed' }} className="w-[306px] max-w-[95vw] bg-white/95 backdrop-blur-xl rounded-[2rem] md:rounded-[3rem] shadow-[0_40px_100px_rgba(0,0,0,0.4)] border border-white z-[100] overflow-hidden animate-zoom-in ring-1 ring-slate-200/50">
-                            <div onMouseDown={startDrag} onTouchStart={startDrag} className="h-10 md:h-14 bg-slate-900 flex items-center justify-center cursor-move active:bg-indigo-600 transition-colors">
-                                <Icon name="grip-horizontal" className="text-white opacity-40" />
-                            </div>
-                            <div className="p-4 md:p-7">
-                                <div className="flex justify-between items-center mb-4 md:mb-5">
-                                    <span className="text-[10px] font-black text-indigo-600 uppercase tracking-[0.3em] font-mono flex-1 text-center">Console</span>
-                                    <button onClick={() => setActiveField(null)} className="p-1.5 md:p-2 hover:bg-rose-50 hover:text-rose-500 rounded-full transition-all active:scale-90"><Icon name="x" size={18} /></button>
-                                </div>
-                                <div className="grid grid-cols-4 gap-2 md:gap-2.5">
-                                    {[1, 2, 3, 'CLEAR', 4, 5, 6, '-', 7, 8, 9, 'FRACTION_TOGGLE', '0', '.', 'BACK'].map((key) => (
-                                        <button key={key} onClick={(e) => { e.stopPropagation(); handleKeypadPress(key); }} 
-                                            className={`h-10 md:h-12 rounded-xl md:rounded-2xl font-black text-lg md:text-xl transition-all active:scale-90 flex items-center justify-center ${key === 'CLEAR' ? 'bg-rose-50 text-rose-500 hover:bg-rose-500 hover:text-white' : key === 'BACK' ? 'bg-amber-50 text-amber-600 hover:bg-amber-100' : key === 'FRACTION_TOGGLE' ? 'bg-indigo-50 text-indigo-600 border-[3px] border-indigo-200 shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-white hover:shadow-lg shadow-sm'}`}
-                                            style={typeof key === 'number' || key === '.' || key === '-' ? { fontFamily: '"Times New Roman", Times, serif' } : {}}
-                                        >
-                                            {key === 'BACK' ? <Icon name="delete" size={20} /> : key === 'CLEAR' ? 'C' : key === 'FRACTION_TOGGLE' ? (
-                                                <div className="flex flex-col items-center justify-center gap-0.5 md:gap-1 scale-90 md:scale-110">
-                                                    <div className="w-3 h-3 md:w-4 md:h-4 border-[2px] border-indigo-500 rounded-md"></div>
-                                                    <div className="w-5 md:w-6 h-1 bg-indigo-500 rounded-full"></div>
-                                                    <div className="w-3 h-3 md:w-4 md:h-4 border-[2px] border-indigo-500 rounded-md"></div>
-                                                </div>
-                                            ) : key}
-                                        </button>
-                                    ))}
-                                    <button onClick={() => setActiveField(null)} className="h-10 md:h-12 bg-indigo-600 text-white rounded-xl font-bold flex items-center justify-center shadow-xl active:scale-95 transition-all hover:bg-indigo-500"><Icon name="check" size={24} /></button>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-
-                    {}
-                    {inquiryStage > 0 && !finalConclusion && (
-                        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[200] flex items-center justify-center p-4 md:p-8">
-                            <div className="bg-white w-full max-w-md rounded-[2.5rem] md:rounded-[3.5rem] shadow-2xl p-6 md:p-10 text-center animate-zoom-in border-b-[15px] md:border-b-[20px] border-indigo-600 max-h-[90vh] overflow-y-auto no-scrollbar">
-                                <div className="bg-indigo-50 w-16 h-16 md:w-20 md:h-20 rounded-full flex items-center justify-center mx-auto mb-4 md:mb-6 text-indigo-600 shadow-inner"><Icon name="message-square" size={32} /></div>
-                                <h3 className="font-black text-slate-900 text-2xl md:text-3xl mb-4 md:mb-6 tracking-tight text-center">思考與發現</h3>
-                                {inquiryStage >= 1 && inquiryStage <= 6 && (
-                                    <div className="space-y-4 md:space-y-6">
-                                        {inquiryStage === 1 && (
-                                            <Fragment>
-                                                <div className="text-slate-600 text-lg md:text-xl leading-relaxed text-left">
-                                                    {unit === 1 ? (
-                                                        <span>兩點變成了同一點！交點坐標為 <span className="bg-indigo-50 px-2 md:px-3 py-1 md:py-1.5 rounded-xl font-black text-indigo-600 math-font">(<FractionDisplay val={intersection?.x}/>, <FractionDisplay val={intersection?.y}/>)</span>。這與你算的「解」大小關係如何？</span>
-                                                    ) : (
-                                                        <span>將交點坐標代入方程式後，等式都成立了！這表示交點就是解嗎？</span>
-                                                    )}
-                                                </div>
-                                                <div className="flex flex-col gap-3 md:gap-4 text-center">
-                                                    <button onClick={() => setInquiryStage(2)} className="w-full py-4 md:py-5 bg-indigo-600 text-white rounded-xl md:rounded-2xl font-black shadow-lg hover:scale-105 active:scale-95 transition-all text-lg md:text-xl">數值完全一樣 / 確定是解</button>
-                                                    <button onClick={() => setInquiryStage(3)} className="w-full py-4 md:py-5 bg-slate-100 text-slate-400 rounded-xl md:rounded-2xl font-bold hover:text-slate-900 transition-all text-base md:text-lg text-center">我還不確定...</button>
-                                                </div>
-                                            </Fragment>
-                                        )}
-                                        {inquiryStage === 2 && (
-                                            <Fragment>
-                                                <p className="text-slate-900 font-black text-xl md:text-2xl italic underline decoration-indigo-200 decoration-[6px] md:decoration-8 underline-offset-8 text-center">「感覺確實是這樣！」</p>
-                                                <p className="text-slate-600 text-lg md:text-xl text-left leading-relaxed mt-4">你覺得這件事是必然的嗎？還是只是這一題湊巧相等呢？</p>
-                                                <div className="flex flex-col gap-3 md:gap-5 font-black text-center mt-4">
-                                                    <button onClick={() => setInquiryStage(4)} className="w-full py-4 md:py-5 bg-indigo-600 text-white rounded-xl md:rounded-2xl shadow-xl hover:brightness-110 active:scale-95 transition-all text-lg md:text-xl">這一定是必然的</button>
-                                                    <button onClick={() => setInquiryStage(4)} className="w-full py-4 md:py-5 bg-slate-100 text-slate-600 rounded-xl md:rounded-2xl font-bold transition-all hover:bg-slate-200 text-base md:text-lg">可能是湊巧吧</button>
-                                                </div>
-                                            </Fragment>
-                                        )}
-                                        {inquiryStage === 3 && (
-                                            <Fragment>
-                                                <p className="text-slate-600 text-lg md:text-xl font-bold text-center">別擔心，我們再仔細對照一次數據：</p>
-                                                <div className="bg-slate-50 p-5 md:p-8 rounded-3xl md:rounded-[2.5rem] border-2 border-slate-100 shadow-inner space-y-4 md:space-y-6">
-                                                    <div className="flex justify-between items-center border-b-2 border-slate-200 pb-4 md:pb-6 text-center">
-                                                        <span className="text-[10px] md:text-[11px] text-slate-400 font-black uppercase tracking-[0.2em] md:tracking-[0.3em]">交點座標</span>
-                                                        <span className="font-black text-2xl md:text-3xl text-indigo-600 math-font">(<FractionDisplay val={intersection?.x}/>, <FractionDisplay val={intersection?.y}/>)</span>
-                                                    </div>
-                                                    {unit === 1 && <div className="flex justify-between items-center pt-1 text-center">
-                                                        <span className="text-[10px] md:text-[11px] text-slate-400 font-black uppercase tracking-[0.2em] md:tracking-[0.3em]">你的手算解</span>
-                                                        <span className="font-black text-2xl md:text-3xl text-slate-900 math-font">({renderInputVal(userAns.x)}, {renderInputVal(userAns.y)})</span>
-                                                    </div>}
-                                                </div>
-                                                <button onClick={() => setInquiryStage(1)} className="w-full py-4 md:py-5 bg-slate-900 text-white rounded-xl md:rounded-2xl font-black active:scale-95 transition-all shadow-xl hover:bg-indigo-600 text-base md:text-lg mt-4">再回頭對照一次</button>
-                                            </Fragment>
-                                        )}
-                                        {inquiryStage === 4 && (
-                                            <Fragment>
-                                                <p className="text-slate-600 text-lg md:text-xl leading-relaxed text-left font-medium">{round === 1 ? "科學的精神就是重複驗證！我們再做一題不同數據的題目來確認吧！" : "連續兩題不同數據都一樣了！我們可以大膽做出結論了嗎？"}</p>
-                                                {round === 1 ? 
-                                                    <button onClick={startNextRound} className="w-full py-5 md:py-6 bg-indigo-600 text-white rounded-[1.5rem] md:rounded-[2rem] font-black flex items-center justify-center gap-2 md:gap-4 shadow-xl hover:scale-105 active:scale-95 transition-all text-lg md:text-xl text-center mt-4">開始第二次練習 <Icon name="arrow-right" size={24}/></button> 
-                                                    : <button onClick={() => { if(unit === 1) setInquiryStage(5); else setInquiryStage(6); }} className="w-full py-5 md:py-6 bg-emerald-500 text-white rounded-[1.5rem] md:rounded-[2rem] font-black shadow-xl hover:scale-105 active:scale-95 transition-all text-lg md:text-xl text-center mt-4">我確定了！</button>}
-                                            </Fragment>
-                                        )}
-                                        {inquiryStage === 5 && (
-                                            <Fragment>
-                                                <div className="bg-amber-50 w-20 h-20 md:w-24 md:h-24 rounded-full flex items-center justify-center mx-auto mb-6 md:mb-8 text-amber-500 animate-pulse shadow-inner"><Icon name="sparkles" size={40} /></div>
-                                                <p className="text-slate-900 font-black mb-6 md:mb-8 text-xl md:text-2xl leading-relaxed text-left">我們知道解會是交點，但如果反過來「看到交點了」，它會是方程式的解嗎？</p>
-                                                <button onClick={() => { setFinalConclusion(true); setUnit(2); initProblem(); }} className="w-full py-5 md:py-6 bg-indigo-600 text-white rounded-[1.5rem] md:rounded-[2rem] font-black shadow-xl flex items-center justify-center gap-2 md:gap-4 hover:scale-105 active:scale-95 transition-all text-xl md:text-2xl mt-4">進入單元二驗證 <Icon name="arrow-right" size={24} /></button>
-                                            </Fragment>
-                                        )}
-                                        {inquiryStage === 6 && (
-                                            <Fragment>
-                                                <div className="bg-emerald-50 w-24 h-24 md:w-28 md:h-28 rounded-full flex items-center justify-center mx-auto mb-6 md:mb-10 text-emerald-500 animate-bounce shadow-inner"><Icon name="check-circle-2" size={56} /></div>
-                                                <p className="text-indigo-900 font-black mb-4 md:mb-5 text-3xl md:text-4xl tracking-tighter text-center">太棒了！</p>
-                                                <p className="text-slate-800 font-black mb-8 md:mb-14 text-xl md:text-2xl leading-relaxed bg-slate-50 p-6 md:p-8 rounded-3xl md:rounded-[2.5rem] border-2 border-slate-100 underline decoration-indigo-400 decoration-[6px] md:decoration-8 underline-offset-8 text-center">圖形的交點是二元一次聯立方程的解</p>
-                                                <button onClick={() => { setFinalConclusion(true); setInquiryStage(0); }} className="w-full py-5 md:py-6 bg-indigo-600 text-white rounded-[1.5rem] md:rounded-[2rem] font-black shadow-xl hover:scale-105 active:scale-95 transition-all text-lg md:text-xl text-center">我確定了！解就是交點</button>
-                                            </Fragment>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    )}
-                </div>
-            );
-        };
-
-        const root = ReactDOM.createRoot(document.getElementById('root'));
-        root.render(<App />);
     </script>
 </body>
 </html>
